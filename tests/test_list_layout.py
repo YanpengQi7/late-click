@@ -86,7 +86,8 @@ class BenchTest(unittest.TestCase):
     def test_naive_clicks_a_wrong_row_with_late(self):
         for start in (0.5, 12):
             with self.subTest(start=start):
-                result = run.run("late", "naive", 10, start=start, layout="list")
+                # start=12: the agent has to look before the list moves, and a slow machine needs seconds to start it
+                result = run.run("late", "naive", 10 if start < 1 else 3, start=start, layout="list")
                 self.assertGreaterEqual(result["summary"]["wrong target"], 1, result["summary"])
                 self.assertEqual(result["late_answers"][0]["outcome"], "wrong")
 

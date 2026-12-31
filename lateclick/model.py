@@ -85,7 +85,15 @@ def serve(host, port, screen, fault, token_seconds=TOKEN_SECONDS, style="plain",
 
         def wait(self, seconds):
             """Sleeps, but notices when the client closes the connection. None means for ever."""
-            end = None if seconds is None else time.monotonic() + seconds
+            now = time.monotonic()
+            end = None if seconds is None else now + seconds
+            if end is not None:
+                # The pauses of one answer are counted from the end of the one before, when that was a moment ago. A
+                # sleep that takes longer than asked, as on a busy machine, then does not add up over the chunks.
+                due = getattr(self, "due", None)
+                if due is not None and 0 <= now - due < min(seconds, 0.25):
+                    end = due + seconds
+                self.due = end
             while end is None or time.monotonic() < end:
                 if self.client_left():
                     raise ClientLeft
@@ -105,6 +113,7 @@ def serve(host, port, screen, fault, token_seconds=TOKEN_SECONDS, style="plain",
                 self.reply(200 if path == "/health" else 404, {})
 
         def do_POST(self):
+            self.due = None
             path = self.path.split("?")[0]  # some clients add a query, like ?api-version=...
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
             if path == "/fault":
