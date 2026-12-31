@@ -27,6 +27,7 @@ It listens on 127.0.0.1 only.
 import argparse
 import json
 import time
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import serving
@@ -207,6 +208,10 @@ def make_server(port, screen):
 
     class Server(ThreadingHTTPServer):
         daemon_threads = True
+
+        def server_bind(self):  # HTTPServer would look up the name of the host here, which takes seconds on some machines
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address[:2]
 
     return Server((HOST, port), Handler)
 

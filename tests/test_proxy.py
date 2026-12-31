@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from lateclick import proxy
@@ -33,6 +34,10 @@ SECRETS = {"Authorization": "Bearer sk-secret-1", "x-api-key": "sk-secret-2", "a
 class FakeUpstream(ThreadingHTTPServer):
     """mode: sse, json, gzip, ndjson, broken, refuse (429), silent (never answers), old (no length, no chunks)."""
     daemon_threads = True
+
+    def server_bind(self):  # HTTPServer would look up the name of the host here, which takes seconds on some machines
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
     def __init__(self):
         self.mode, self.gap, self.got, self.left = "sse", 0.02, [], threading.Event()

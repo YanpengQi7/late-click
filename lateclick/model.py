@@ -35,6 +35,7 @@ import socket
 import threading
 import time
 import urllib.request
+import socketserver
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import formats, serving
@@ -208,6 +209,10 @@ def serve(host, port, screen, fault, token_seconds=TOKEN_SECONDS, style="plain",
 
     class Server(ThreadingHTTPServer):
         daemon_threads = True
+
+        def server_bind(self):  # HTTPServer would look up the name of the host here, which takes seconds on some machines
+            socketserver.TCPServer.server_bind(self)
+            self.server_name, self.server_port = self.server_address[:2]
 
     serving.serve(lambda: Server((host, port), Handler), host, port)
 
