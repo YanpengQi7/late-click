@@ -1,0 +1,2 @@
+[build]
+target-dir = "../../agents/target-deskdive"  # git-ignored, like the agents themselves

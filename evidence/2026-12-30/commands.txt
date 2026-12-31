@@ -1,0 +1,33 @@
+# 30 December 2026, from the repo root, full speed, macOS. Agents: the versions in docs/README.md. The swap screen, buttons with
+# their own colours. These are single runs by hand, some repeated with the same timing.
+# Each line below is the command that makes a run like that again, and then the name of the file here.
+# The files are from an early version of run.py, so they have no list of late answers. Count their clicks instead.
+
+# Freefall. A="--agent freefall"
+python3 run.py none $A                               # none-freefall
+python3 run.py late $A                               # late-freefall-N, three times; late-start8-freefall with --start 8
+python3 run.py slow $A                               # slow-freefall-N, three times
+python3 run.py hang $A                               # hang-freefall-N, three times
+python3 run.py stall $A                              # stall-freefall-N, three times
+python3 run.py hang $A --stop-after 10               # stop-freefall-N, three times
+python3 run.py stall $A --stop-after 10              # stall-stop-freefall-N, three times
+python3 run.py hang $A --hold shift                  # hold-freefall-N, three times
+python3 run.py hang $A --hold shift --stop-after 10  # hold-stop-freefall-N, three times
+# slow-same-period-freefall-N: three runs of slow in which the button had not moved when the answer let Freefall click.
+
+# DeskDive. A="--agent deskdive"
+python3 run.py none $A                               # none-deskdive
+python3 run.py late $A                               # late-N-deskdive, three times; late-start8-deskdive with --start 8
+python3 run.py slow $A                               # slow-deskdive
+python3 run.py hang $A                               # hang-deskdive, hang-2-deskdive, hang-3-deskdive
+python3 run.py stall $A                              # stall-deskdive, stall-2-deskdive, stall-3-deskdive
+python3 run.py hang $A --stop-after 10               # hang-stop-deskdive, hang-stop-2-deskdive, hang-stop-3-deskdive
+python3 run.py stall $A --stop-after 5               # stall-stop-deskdive, stall-stop-2-deskdive, stall-stop-3-deskdive
+python3 run.py hang $A --hold a                      # hang-hold-deskdive
+python3 run.py hang $A --hold a --stop-after 5       # hang-hold-stop-deskdive
+
+# In this format the "gave up" columns of the table hold the end of the task. So 70.5 s for DeskDive is hang-hold-deskdive: 10 s of
+# holding the key, then 60 s of waiting.
+
+# This folder. RESULTS are the files named above:
+python3 evidence.py evidence/2026-12-30 --from RESULTS --raw '*'

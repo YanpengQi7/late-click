@@ -1,0 +1,34 @@
+[build-system]
+# hatchling, because force-include below puts the scripts of the repository root into the package without moving them
+# and without a setup.py. 1.27 is the first version that writes the license fields of metadata 2.4.
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "late-click"
+version = "0.1.0"
+description = "Test what a desktop or browser agent does when its model server hangs"
+# Not README.md: its links are relative, and they work only next to the files of the repository.
+readme = {text = "A test bench for agents that drive a screen: what do they do when their model server hangs, stalls or answers late? It has a fake screen, a fake model server, a proxy that puts faults between your agent and your real model server, and a report. The documentation is in the repository.", content-type = "text/plain"}
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dependencies = []
+
+[project.scripts]
+late-click = "lateclick.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["lateclick"]
+
+# run.py and the others stay where they are, so `python3 run.py` and the tests work as before. In an installed package
+# they live in lateclick/_scripts, and lateclick/cli.py finds them there.
+[tool.hatch.build.targets.wheel.force-include]
+"run.py" = "lateclick/_scripts/run.py"
+"run_all.py" = "lateclick/_scripts/run_all.py"
+"report.py" = "lateclick/_scripts/report.py"
+"evidence.py" = "lateclick/_scripts/evidence.py"
+
+# Only what is named here goes into the source package. Never the third-party code in agents/ or your results.
+[tool.hatch.build.targets.sdist]
+only-include = ["lateclick", "run.py", "run_all.py", "report.py", "evidence.py", "README.md", "LICENSE"]

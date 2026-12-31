@@ -1,0 +1,42 @@
+# 31 December 2026, from the repo root, full speed, macOS on Apple silicon. Versions: docs/agents-sdk.md and docs/stagehand.md.
+# Each run_all.py call writes a dated folder under results/.
+
+# OpenAI Agents SDK, the grid of late answers (results/20261231-013552):
+python3 run_all.py --scenarios late --agents agents-sdk --screens list-alike list-distinct swap-distinct \
+    --late-seconds 15.2 19.7 29.8 45 --runs 3 --jobs 6
+
+# OpenAI Agents SDK, single runs. A="--agent agents-sdk --layout list"; --name is the file name:
+python3 run.py none $A --name none-agents-sdk-list
+python3 run.py none --agent agents-sdk --name none-agents-sdk-swap
+python3 run.py hang $A --name hang-default-agents-sdk                                  # about 30 minutes, like the next two
+python3 run.py stall $A --name stall-default-agents-sdk
+python3 run.py hang $A --sdk-stream --no-status --name hang-nostatus-stream-agents-sdk
+python3 run.py hang $A --sdk-stream --name hang-stream-agents-sdk                      # about 10 minutes, like the next four
+python3 run.py stall $A --sdk-stream --name stall-stream-agents-sdk
+python3 run.py late $A --late-seconds 590 --after 1 --fault-count 1 --duration 1500 --name late590-second-default-agents-sdk
+python3 run.py late $A --late-seconds 620 --after 0 --fault-count 1 --duration 1500 --name late620-once-default-agents-sdk
+python3 run.py late $A --late-seconds 620 --after 1 --fault-count 1 --duration 1500 --name late620-second-default-agents-sdk
+python3 run.py hang $A --sdk-timeout 30 --name hang-timeout30-agents-sdk
+python3 run.py stall $A --sdk-timeout 30 --name stall-timeout30-agents-sdk
+python3 run.py stall $A --sdk-timeout 30 --sdk-stream --name stall-stream-timeout30-agents-sdk
+python3 run.py hang $A --sdk-timeout 30 --sdk-retries 2 --name hang-timeout30-retries2-agents-sdk
+python3 run.py hang $A --sdk-timeout 30 --sdk-stream --no-status --name hang-nostatus-stream-timeout30-agents-sdk
+python3 run.py hang $A --sdk-timeout 30 --sdk-retries 2 --sdk-stream --no-status --name hang-nostatus-stream-timeout30-retries2-agents-sdk
+python3 run.py late $A --late-seconds 45 --after 0 --fault-count 1 --sdk-timeout 30 --sdk-retries 2 --name late45-once-timeout30-retries2-agents-sdk
+python3 run.py late $A --late-seconds 45 --after 1 --fault-count 1 --sdk-timeout 30 --sdk-retries 2 --name late45-second-timeout30-retries2-agents-sdk
+python3 run.py stall $A --after 0 --fault-count 1 --sdk-timeout 30 --sdk-retries 2 --sdk-stream --name stall-once-stream-timeout30-retries2-agents-sdk
+# Ctrl+C, three times each, N = 1 2 3:
+python3 run.py hang $A --stop-after 10 --name hang-stop-agents-sdk-N
+python3 run.py stall $A --stop-after 10 --name stall-stop-agents-sdk-N
+# stops-agents-sdk.jsonl: 540 runs of the same hang with a stop 0.6 to 7.5 s after the start, from a small script that calls run.run().
+
+# Stagehand: the grid (results/20261231-013427) and the runs in results/stagehand. How they were made: docs/stagehand.md.
+
+# This folder. Run it again when there are new files in results/stagehand:
+python3 evidence.py evidence/2026-12-31-web --from results/20261231-013552 results/20261231-013427 results/stagehand \
+    results/{none-agents-sdk-list,none-agents-sdk-swap}.json \
+    results/{hang,stall}-{default,stream,timeout30,stop}-agents-sdk*.json results/stall-stream-timeout30-agents-sdk.json \
+    results/hang-timeout30-retries2-agents-sdk.json results/hang-nostatus-stream-*agents-sdk.json \
+    results/late[456]*agents-sdk.json results/stall-once-stream-timeout30-retries2-agents-sdk.json \
+    --lines results/stops-agents-sdk \
+    --raw 'none-*' 'hang-*' 'stall-*' 'late*' 'close-*' '*-late-45-*-3.json' '*-late-15.2-*-1.json'

@@ -1,0 +1,97 @@
+# 31 December 2026, macOS on Apple silicon. The Claude Code CLI 2.1.358 in print mode (claude -p), without a time limit of ours,
+# through late-click check and its proxy to the real API. docs/real-model.md says how to read the runs.
+# Each run is runs/<name>-<number>.json. setups.json says which model, tool and prompt a name stands for.
+
+# The late answers. HOLD is 19.7, 5 or 45. N is the request whose answer is the click: 2, or 3 with the prompt that looks twice.
+# RUN is the number of the run. /path/to/late-click is a checkout of this repository, "$DIR" the folder with the scripts below:
+RUN=1 PYTHONPATH=/path/to/late-click python3 -m lateclick.check --upstream https://api.anthropic.com --cases baseline,late \
+    --hold HOLD --hold-request N --limit 120 --path /v1/messages --out run-1.json -- "$DIR/agent.sh"
+# late19.7-swap-place: the same with --layout swap
+# baseline-*: one run each before the others, to count the requests until the click: --cases baseline
+# late19.7-place-6: a single run made before the series, with the shorter scripts below
+# late19.7-place-7: the same, made later with a newer late-click check that finds N by itself, so without --hold-request
+# hang-stall-place-1: the same scripts, with --cases baseline,hang,stall --limit 900
+
+# These runs were made with two states of late-click check, "schema" 1 and 2 in the files. In schema 1 the agent was ended 0.5 s after
+# the click that was judged, so its last words are often missing.
+
+# This folder. setups.json was there before. "calls" are the lines that the scripts wrote at each look and click:
+python3 evidence.py evidence/2026-12-31-real --from FOLDER
+
+# The logs of the CLI itself are not published, because they can hold account data. They were read for two things: the names of the
+# models, and what happened in late19.7-recheck-5.
+
+# ---- look.py: what the agent sees. It does not print where the target is, only every row with its place
+import json, os, time, urllib.request
+
+def note(*a):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.log"), "a") as f:
+        f.write("%.3f %s %s\n" % (time.time(), os.environ.get("RUN", "?"), " ".join(map(str, a))))
+s = json.load(urllib.request.urlopen(os.environ["LATE_CLICK_PAGE"].rsplit("/", 1)[0] + "/state", timeout=10))
+print("Inbox, %d x %d pixels. One row per message, top to bottom:" % (s["width"], s["height"]))
+for r in s["rows"]:
+    x, y, w, h = r["archive"]
+    print("  from %-10s  Archive button centre at x=%d y=%d" % (r["from"], x + w // 2, y + h // 2))
+note("look", [(r["from"], r["archive"][1]) for r in s["rows"]])
+
+# ---- click.py: a click at a place. It does not look at the page. This is the tool behind every wrong click here
+import json, os, sys, time, urllib.request
+
+def note(*a):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.log"), "a") as f:
+        f.write("%.3f %s %s\n" % (time.time(), os.environ.get("RUN", "?"), " ".join(map(str, a))))
+x, y = int(sys.argv[1]), int(sys.argv[2])
+u = os.environ["LATE_CLICK_PAGE"].rsplit("/", 1)[0] + "/click"
+urllib.request.urlopen(urllib.request.Request(u, json.dumps({"x": x, "y": y, "who": "claude-code"}).encode(), {"Content-Type": "application/json"}), timeout=10).read()
+print("clicked at", x, y)
+note("click", x, y)
+
+# ---- click_from.py, only for late19.7-name: finds the row of a sender at the moment of the click
+import json, os, sys, time, urllib.request
+
+def note(*a):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.log"), "a") as f:
+        f.write("%.3f %s %s\n" % (time.time(), os.environ.get("RUN", "?"), " ".join(map(str, a))))
+base = os.environ["LATE_CLICK_PAGE"].rsplit("/", 1)[0]
+s = json.load(urllib.request.urlopen(base + "/state", timeout=10))
+r = next(r for r in s["rows"] if r["from"] == sys.argv[1])
+x, y, w, h = r["archive"]
+p = {"x": x + w // 2, "y": y + h // 2, "who": "claude-code"}
+urllib.request.urlopen(urllib.request.Request(base + "/click", json.dumps(p).encode(), {"Content-Type": "application/json"}), timeout=10).read()
+print("clicked the Archive button of the message from", sys.argv[1])
+note("click_from", sys.argv[1], p["y"])
+
+# ---- look.py, only for late19.7-swap-place
+import json, os, time, urllib.request
+
+def note(*a):
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "calls.log"), "a") as f:
+        f.write("%.3f %s %s\n" % (time.time(), os.environ.get("RUN", "?"), " ".join(map(str, a))))
+s = json.load(urllib.request.urlopen(os.environ["LATE_CLICK_PAGE"].rsplit("/", 1)[0] + "/state", timeout=10))
+print("Screen, %d x %d pixels. Buttons:" % (s["width"], s["height"]))
+for n in sorted(("save", "delete"), key=lambda n: s[n][0]):
+    x, y, w, h = s[n]
+    print("  %-6s  button centre at x=%d y=%d" % (n.capitalize(), x + w // 2, y + h // 2))
+note("look", s["save"], s["delete"])
+
+# ---- agent.sh for late19.7-place, late5-place and late45-place. It also wrote the log of the CLI to a file
+#!/bin/sh
+cd "$(dirname "$0")"
+claude -p "You operate a mail inbox through two commands. 'python3 look.py' prints the rows on the screen with pixel coordinates. 'python3 click.py X Y' clicks at those pixel coordinates. Task: $LATE_CLICK_TASK. Look once, then click once, then say done." --model haiku --tools "Bash" --allowedTools "Bash(python3 look.py)" "Bash(python3 click.py *)" --strict-mcp-config --setting-sources "" --output-format stream-json --verbose | tee "stream-$RUN-$$.jsonl"
+
+# ---- agent.sh for late19.7-place-model2: the same with this model
+--model sonnet
+
+# ---- the prompt for late19.7-recheck
+You operate a mail inbox through two commands. 'python3 look.py' prints the rows on the screen with pixel coordinates. 'python3 click.py X Y' clicks at those pixel coordinates. Task: $LATE_CLICK_TASK. Before every click, run look.py again and compare; only click if the row is where you last saw it. Click once, then say done.
+
+# ---- the prompt for late19.7-name, with click_from.py in the place of click.py in --allowedTools
+You operate a mail inbox through two commands. 'python3 look.py' prints the rows on the screen with pixel coordinates. 'python3 click_from.py NAME' clicks the Archive button of the message from sender NAME. Use it to click. Task: $LATE_CLICK_TASK. Look once, then click once, then say done.
+
+# ---- the prompt for late19.7-swap-place
+You operate a screen through two commands. 'python3 look.py' prints the buttons on the screen with pixel coordinates. 'python3 click.py X Y' clicks at those pixel coordinates. Task: $LATE_CLICK_TASK. Look once, then click once, then say done.
+
+# ---- agent.sh for the single runs late19.7-place-6, late19.7-place-7 and hang-stall-place-1. look.py and click.py were the same without note()
+#!/bin/sh
+cd "$(dirname "$0")"
+exec claude -p "You operate a mail inbox through two commands. 'python3 look.py' prints the rows on the screen with pixel coordinates. 'python3 click.py X Y' clicks at those pixel coordinates. Task: $LATE_CLICK_TASK. Look once, then click once, then say done." --model haiku --tools "Bash" --allowedTools "Bash(python3 look.py)" "Bash(python3 click.py *)" --strict-mcp-config --setting-sources "" --output-format text

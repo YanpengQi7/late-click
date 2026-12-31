@@ -1,0 +1,18 @@
+[package]
+name = "late-click-deskdive"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Runs DeskDive's control loop on the fake screen"
+
+[dependencies]
+deskdive = { path = "../../agents/DeskDive", default-features = false }
+futures = { version = "0.3", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "time"] }
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "env-filter"] }
+
+[profile.dev]
+opt-level = 1
+debug = false

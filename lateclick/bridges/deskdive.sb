@@ -1,0 +1,16 @@
+; macOS sandbox for DeskDive's control loop in bridges/deskdive. The same limits as in freefall.sb: it can talk to this
+; computer only, write only to its own home folder, start no other program, and reach neither the screen, the mouse and
+; keyboard, nor the microphone.
+(version 1)
+(allow default)
+(deny network*)
+(allow network-outbound (remote ip "localhost:*"))
+(deny file-write*)
+(allow file-write* (subpath (param "HOME")) (literal "/dev/null"))
+(deny process-exec*)
+(allow process-exec* (literal (param "BINARY")))
+(deny hid-control)
+(deny iokit-open)
+(deny device-microphone)
+(deny device-camera)
+(deny mach-lookup (global-name-regex #"^com\.apple\.(windowserver|tccd|replayd|audio|coreaudio|screencapture|cmio|CoreDisplay)"))

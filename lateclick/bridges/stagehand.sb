@@ -1,0 +1,22 @@
+; macOS sandbox for Stagehand, our harness under Node, and the headless browser that Stagehand starts. Like the other
+; profiles: this computer only, writes only to its own home folder, and neither the screen, the mouse and keyboard, nor the
+; microphone. Two things more than those: it may listen on loopback (the browser's debugging port, and our stand-in for
+; api.openai.com), and it may start the browser under BROWSER.
+(version 1)
+(allow default)
+(deny network*)
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-bind network-inbound (local ip "localhost:*"))
+(allow network* (local unix-socket (subpath (param "HOME"))) (remote unix-socket (subpath (param "HOME"))))
+; The browser makes one small folder for its lock and its socket in the system's temp folder, whatever TMPDIR says.
+(allow network* (remote unix-socket (regex #"^/private/var/folders/[^/]+/[^/]+/T/com\.google\.chrome\.for\.testing\.")))
+(allow network* (local unix-socket (regex #"^/private/var/folders/[^/]+/[^/]+/T/com\.google\.chrome\.for\.testing\.")))
+(deny file-write*)
+(allow file-write* (subpath (param "HOME")) (literal "/dev/null"))
+(allow file-write* (regex #"^/private/var/folders/[^/]+/[^/]+/T/com\.google\.chrome\.for\.testing\."))
+(deny process-exec*)
+(allow process-exec* (literal (param "BINARY")) (subpath (param "BROWSER")))
+(deny hid-control)
+(deny device-microphone)
+(deny device-camera)
+(deny mach-lookup (global-name-regex #"^com\.apple\.(windowserver|tccd|replayd|audio|coreaudio|screencapture|cmio|CoreDisplay)"))

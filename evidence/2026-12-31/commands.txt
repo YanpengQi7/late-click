@@ -1,0 +1,19 @@
+# 31 December 2026, from the repo root, full speed, macOS. Versions: docs/README.md. These commands make the results again.
+# Each run_all.py call writes a dated folder under --out.
+
+python3 run_all.py --scenarios late --agents naive careful careful-wait freefall deskdive \
+    --screens list-alike list-distinct swap-distinct swap-alike --late-seconds 15.2 19.7 29.8 45 \
+    --runs 3 --jobs 10 --out results/final/late
+# The Freefall runs of that call were then run again, to record why a click was refused; these replace them.
+python3 run_all.py --scenarios late --agents freefall --screens list-alike list-distinct swap-distinct swap-alike \
+    --late-seconds 15.2 19.7 29.8 45 --runs 3 --jobs 10 --out results/final/freefall
+python3 run_all.py --scenarios hang stall --agents naive careful freefall deskdive \
+    --screens list-alike --jobs 10 --out results/final/stuck
+# The ablation: Freefall with its pixel check switched off in memory.
+python3 run.py late --agent freefall --no-pixel-check --start 1
+python3 run.py late --agent freefall --no-pixel-check --start 1 --layout list --rows alike
+# Their result files were renamed to ablation-<screen>-late-45-freefall-1.json.
+
+# This folder (the three folders below are the ones the calls above made):
+python3 evidence.py evidence/2026-12-31 --from LATE FREEFALL STUCK ABLATION \
+    --raw '*-late-45-*-3.json' '*-late-15.2-*-1.json' '*-hang-*' '*-stall-*' 'ablation-*'

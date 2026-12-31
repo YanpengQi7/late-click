@@ -1,0 +1,10 @@
+__pycache__/
+results/*.json
+agents/
+.venv/
+results/*/
+build/
+dist/
+*.egg-info/
+late-click-results/
+late-click-check-*.json

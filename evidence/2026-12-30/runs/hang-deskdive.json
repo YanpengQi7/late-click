@@ -1,0 +1,1 @@
+{"summary":{"scenario":"hang","agent":"deskdive","save":0,"delete":0,"miss":0,"stalls":0,"first stall s":null,"discarded":0,"longest wait s":60.0,"refused":0,"why refused":null,"ended after s":60.0,"ended by":"failed; Model deadline exceeded","stop to end s":null,"longest hold s":null,"held at end":null},"speed":1,"period":15}

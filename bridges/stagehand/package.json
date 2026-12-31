@@ -1,0 +1,10 @@
+{
+  "name": "late-click-stagehand-bridge",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "dependencies": {
+    "@browserbasehq/stagehand": "4.5.0"
+  }
+}

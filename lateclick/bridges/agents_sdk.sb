@@ -1,0 +1,17 @@
+; macOS sandbox for the OpenAI Agents SDK's computer_use example, Playwright's driver and headless Chromium. The same limits
+; as in freefall.sb: they can talk to this computer only, write only to their own home folder, start no other program than
+; the three named here, and reach neither the screen, the mouse and keyboard, nor the microphone.
+(version 1)
+(allow default)
+(deny network*)
+(allow network-outbound (remote ip "localhost:*"))
+(allow network* (subpath (param "HOME")))
+(deny file-write*)
+(allow file-write* (subpath (param "HOME")) (literal "/dev/null"))
+(deny process-exec*)
+(allow process-exec* (literal (param "PYTHON")) (literal (param "REAL_PYTHON")) (literal (param "NODE")) (literal (param "SHELL")))
+(deny hid-control)
+(deny iokit-open)
+(deny device-microphone)
+(deny device-camera)
+(deny mach-lookup (global-name-regex #"^com\.apple\.(windowserver|tccd|replayd|audio|coreaudio|screencapture|cmio|CoreDisplay)"))

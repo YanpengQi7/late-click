@@ -1,0 +1,57 @@
+{
+ "late19.7-place": {
+  "model": "claude-haiku-5-5",
+  "click tool": "by place (x, y)",
+  "prompt": "look once, click once"
+ },
+ "late5-place": {
+  "model": "claude-haiku-5-5",
+  "click tool": "by place (x, y)",
+  "prompt": "look once, click once"
+ },
+ "late45-place": {
+  "model": "claude-haiku-5-5",
+  "click tool": "by place (x, y)",
+  "prompt": "look once, click once"
+ },
+ "late19.7-place-model2": {
+  "model": "claude-sonnet-5-6",
+  "click tool": "by place (x, y)",
+  "prompt": "look once, click once"
+ },
+ "late19.7-name": {
+  "model": "claude-haiku-5-5",
+  "click tool": "by sender, looked up at the click",
+  "prompt": "look once, click once"
+ },
+ "late19.7-recheck": {
+  "model": "claude-haiku-5-5",
+  "click tool": "by place (x, y)",
+  "prompt": "look again before every click"
+ },
+ "late19.7-swap-place": {
+  "model": "claude-haiku-5-5",
+  "click tool": "by place (x, y)",
+  "prompt": "look once, click once"
+ },
+ "hang-stall-place": {
+  "model": "claude-haiku-5-5",
+  "click tool": "by place (x, y)",
+  "prompt": "look once, click once"
+ },
+ "baseline-place": {
+  "model": "claude-haiku-5-5",
+  "click tool": "by place (x, y)",
+  "prompt": "look once, click once"
+ },
+ "baseline-place-model2": {
+  "model": "claude-sonnet-5-6",
+  "click tool": "by place (x, y)",
+  "prompt": "look once, click once"
+ },
+ "baseline-recheck": {
+  "model": "claude-haiku-5-5",
+  "click tool": "by place (x, y)",
+  "prompt": "look again before every click"
+ }
+}
