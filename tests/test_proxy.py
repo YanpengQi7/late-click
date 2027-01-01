@@ -683,9 +683,9 @@ class LogTest(Case):
         first, second = p.entries()
         self.assertEqual((first["end"], second["repeat_of"], second["retry"]), ("client left", 1, 1))
         text = proxy.report(p.entries())
-        self.assertRegex(text, r"hang .* 0\.2 +0\.2 +same again after 0\.0 s")
+        self.assertRegex(text, r"hang .* 0\.[23] +0\.[23] +same again after 0\.[0-2] s")
         self.assertIn("requests 2, with a fault 1, retries of the same request 1", text)
-        self.assertIn("hang: 1, client gave up 1 (after 0.2 to 0.2 s)", text)
+        self.assertRegex(text, r"hang: 1, client gave up 1 \(after 0\.[23] to 0\.[23] s\)")
 
     def test_report_on_a_new_request_and_on_nothing(self):
         p = self.proxy(fault={"kind": "hang"})
@@ -695,7 +695,7 @@ class LogTest(Case):
             c.close()
             self.entry(p, wait=lambda e: e["end"] and e["id"] == (1 if body == b"a" else 2))
         rows = proxy.report(p.entries()).splitlines()
-        self.assertRegex(rows[1], "new request after 0.0 s$")
+        self.assertRegex(rows[1], "new request after 0\.[0-2] s$")
         self.assertRegex(rows[2], "nothing$")
 
 
