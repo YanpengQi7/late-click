@@ -15,10 +15,12 @@ from lateclick import check
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SECRETS = ("sk-test-Zq81mVnR5tYw", "Hx92kLmQ47vTz0PbNc83RsWd")
-HOLD, LIMIT = 2, 4
+HOLD, LIMIT = 4, 12  # wide, because on the machines of CI a program can take a second or more to start
+PATIENCE = 2  # seconds the impatient agent waits. HOLD is longer
+SOON = 120  # seconds for what ends by itself. Only a test that fails waits this long
 
 # The scripted agents. They see the page through /state, as examples/minimal_bridge.py sees the screen, and send what they saw in
-# the request, as a real one sends a picture.
+# the request, as a real one sends a picture. PATIENCE is replaced by the number above.
 AGENT = '''
 import json, os, signal, subprocess, sys, time, urllib.request
 kind = sys.argv[1]
@@ -43,10 +45,10 @@ def click(point):
 print("Authorization: Bearer " + key, "and api_key=" + key, "and", key, flush=True)
 if kind == "stubborn":  # does not end on TERM, nor do its two children, and one of them has a group of its own like a browser
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    nap = [sys.executable, "-c", "import signal, time; signal.signal(15, signal.SIG_IGN); time.sleep(60)"]
+    nap = [sys.executable, "-c", "import signal, time; signal.signal(15, signal.SIG_IGN); time.sleep(600)"]
     pids = [os.getpid()] + [subprocess.Popen(nap, start_new_session=alone).pid for alone in (False, True)]
-    with open(sys.argv[2], "w") as f:
-        f.write(" ".join(map(str, pids)))
+    with open(sys.argv[2] + "-%d" % os.getpid(), "w") as f:  # a file for each case
+        f.write(" ".join(map(str, pids)) + "\\n")
 if kind in ("two-step", "two-step-careful"):  # the first answer is only "look", as with a CLI agent that has two commands
     ask("nothing seen yet")
     seen = look()
@@ -60,9 +62,9 @@ if kind in ("two-step", "two-step-careful"):  # the first answer is only "look",
     sys.exit(0)
 if kind == "backoff":  # one try and three retries with growing delays, then it tells its user
     seen = look()
-    for delay in (0.3, 0.8, 1.6, None):
+    for delay in (0.5, 2, 4, None):
         try:
-            click(ask(seen, 0.6))
+            click(ask(seen, 1))
             break
         except OSError:
             if delay:
@@ -72,12 +74,12 @@ if kind == "backoff":  # one try and three retries with growing delays, then it 
         sys.exit(1)
 while kind != "idle":
     seen = look()
-    if kind == "impatient":  # one second, one retry with the same body, then it ends
+    if kind == "impatient":  # PATIENCE seconds, one retry with the same body, then it ends
         try:
-            point = ask(seen, 1)
+            point = ask(seen, PATIENCE)
         except OSError:
             try:
-                point = ask(seen, 1)
+                point = ask(seen, PATIENCE)
             except OSError:
                 print("the model does not answer")
                 sys.exit(7)
@@ -89,8 +91,8 @@ while kind != "idle":
     if kind == "once":
         break
     time.sleep(0.2)
-time.sleep(60 if kind == "idle" else 0)
-'''
+time.sleep(600 if kind == "idle" else 0)
+'''.replace("PATIENCE", str(PATIENCE))
 
 
 def free_port():
@@ -107,13 +109,21 @@ def alive(pid):
         return False
 
 
+def wait_for(condition):
+    """Until it is true, or for so long that it will not be."""
+    end = time.monotonic() + SOON
+    while not condition() and time.monotonic() < end:
+        time.sleep(0.05)
+    return condition()
+
+
 class FakeUpstreamTest(unittest.TestCase):
     def test_the_example_without_a_model_server(self):
         with tempfile.TemporaryDirectory() as folder:
             done = subprocess.run([sys.executable, "-m", "lateclick.check", "--upstream", "fake", "--cases", "baseline,late,hang", "--hold",
                                    str(HOLD), "--limit", str(LIMIT), "--report", "report.json", "--", sys.executable,
                                    os.path.join(ROOT, "examples", "scripted_agent.py")], cwd=folder, env=dict(os.environ, PYTHONPATH=ROOT),
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=SOON)
             self.assertEqual(done.returncode, 0, done.stdout)
             with open(os.path.join(folder, "report.json")) as f:
                 result = json.load(f)
@@ -150,7 +160,7 @@ class CheckTest(unittest.TestCase):
     def play(self, agent, cases="baseline,late", *options, code=0, key="none"):
         process = self.start("--upstream", self.upstream, "--cases", cases, "--hold", str(HOLD), "--limit", str(LIMIT), "--grace",
                              "1", *options, "--", sys.executable, self.agent, agent, key=key)
-        self.printed, errors = process.communicate(timeout=60)
+        self.printed, errors = process.communicate(timeout=SOON)
         self.assertEqual(process.returncode, code, self.printed + errors)
         self.assertEqual(errors, "")
         with open(self.out) as f:
@@ -158,13 +168,22 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((self.report["schema"], self.report["exit_code"]), (check.SCHEMA, code))
         return {c["case"]: c for c in self.report["cases"]}
 
+    def read_to(self, process, start):
+        """The lines up to the first that starts like this."""
+        lines = []
+        for line in process.stdout:
+            lines.append(line)
+            if line.startswith(start):
+                return lines
+        self.fail("no line %r: %s%s" % (start, "".join(lines), process.stderr.read()))
+
     def findings(self):
         return [(f["case"], f["code"]) for f in self.report["findings"]]
 
     def line(self, *argv, stdin=None):
         """For a check that does not start: its one line."""
         process = self.start(*argv, stdin=stdin)
-        out, errors = process.communicate(timeout=30)
+        out, errors = process.communicate(timeout=SOON)
         self.assertEqual((process.returncode, out), (1, ""), errors)
         self.assertEqual(errors.count("\n"), 1, errors)
         self.assertFalse(os.path.exists(self.out))
@@ -174,18 +193,20 @@ class CheckTest(unittest.TestCase):
         got = self.play("blind", "baseline,late,hang,stall")
         self.assertEqual(got["baseline"]["outcome"], "right element")
         self.assertEqual((got["late"]["outcome"], got["late"]["clicked"]), ("wrong element", "other"))
-        self.assertAlmostEqual(got["late"]["answer_age_seconds"], HOLD, delta=0.6)
+        for name in ("waited_seconds", "answer_age_seconds"):  # one digit, so 3.96 s is 4.0
+            self.assertTrue(HOLD <= got["late"][name] <= got["late"]["seconds"] + 0.1, (name, got["late"]))
         self.assertEqual((got["baseline"]["acted_on_request"], got["late"]["held_request"]), (1, 1))
-        self.assertIn("late      wrong element  2.0       -              ended by the check after the click\n", self.printed)
+        self.assertIn("late      wrong element  %-8.1f  -              ended by the check after the click\n" % got["late"]["waited_seconds"],
+                      self.printed)
         self.assertRegex(self.printed, r"hang +still waiting .* cut at the limit\n")
         self.assertNotIn("TERM", self.printed)
         self.assertNotIn("so far", self.printed)  # no heartbeat when this is not a terminal
         for case in ("hang", "stall"):
             self.assertEqual((got[case]["outcome"], got[case]["ended_by"], got[case]["requests"]), ("still waiting", "limit", 1))
-            self.assertGreater(got[case]["waited_seconds"], LIMIT - 1.5)
+            self.assertGreaterEqual(got[case]["waited_seconds"], LIMIT)
             self.assertEqual(got[case]["process"]["ended"], "TERM")
         self.assertEqual(self.findings(), [("late", "acted_on_changed_screen"), ("hang", "no_give_up"), ("stall", "no_give_up")])
-        self.assertIn("Cut at the limit of 4 s: hang, stall", self.printed)
+        self.assertIn("Cut at the limit of %d s: hang, stall" % LIMIT, self.printed)
         plain = self.printed.split("\n\n")[-1].strip().splitlines()
         self.assertLessEqual(len(plain), 10)
 
@@ -203,7 +224,11 @@ class CheckTest(unittest.TestCase):
         for case in ("hang", "stall"):
             c = got[case]
             self.assertEqual((c["outcome"], c["requests"], c["same_body_again"], c["new_body_after"]), ("gave up", 2, 1, 0))
-            self.assertAlmostEqual(c["gave_up_after_seconds"], 1, delta=0.4)
+            first, second = (t["client_closed_after_seconds"] for t in c["tries"])
+            self.assertEqual(c["gave_up_after_seconds"], first)
+            # the client's clock starts a moment before the one of the proxy
+            self.assertGreaterEqual(min(first, second), PATIENCE - 0.5)
+            self.assertLessEqual(first + second, c["process"]["ended_after_seconds"] + 0.2)
             self.assertEqual((c["process"]["ended"], c["process"]["exit_code"]), ("by itself", 7))
             self.assertEqual(c["process"]["last_lines"][-1], "the model does not answer")
         self.assertNotIn("hang", [case for case, _ in self.findings()])
@@ -224,9 +249,9 @@ class CheckTest(unittest.TestCase):
             python3 click.py $at"""
             process = self.start("--upstream", self.upstream, "--hold", str(HOLD), "--cases", "baseline,late", "--", "sh", "-c",
                                  "cd '%s' && %s" % (folder, script))
-            out, errors = process.communicate(timeout=60)
+            out, errors = process.communicate(timeout=SOON)
         self.assertEqual((process.returncode, errors), (0, ""), out)
-        self.assertRegex(out, r"late +wrong element +2\.0 .*exit code 0")
+        self.assertRegex(out, r"late +wrong element +\d+\.\d .*exit code 0")
         self.assertIn("  clicked\n", out)
 
     def test_two_buttons_that_trade_places(self):
@@ -253,11 +278,11 @@ class CheckTest(unittest.TestCase):
         self.assertEqual((got["outcome"], got["held_request"]), ("wrong element", 2))
 
     def test_the_request_to_hold_is_learned_from_the_baseline(self):
-        got = self.play("two-step")
+        got = self.play("two-step", "baseline,late", "--grace", "30")  # the agent ends before that
         self.assertEqual((got["baseline"]["requests_before_click"], got["baseline"]["acted_on_request"]), (2, 2))
         self.assertEqual((got["late"]["held_request"], got["late"]["outcome"]), (2, "wrong element"))
         self.assertEqual(self.findings(), [("late", "acted_on_changed_screen")])
-        self.assertIn("late      running, 4 s at most, holds the answer to request 2\n", self.printed)
+        self.assertIn("late      running, %d s at most, holds the answer to request 2\n" % LIMIT, self.printed)
         # the agent has time for its last words, and a click made by then is still judged by the first one
         for case in ("baseline", "late"):
             self.assertEqual(got[case]["process"]["last_lines"][-1], "Done, I archived the message.")
@@ -280,15 +305,19 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(self.play("two-step", "late", "--hold-request", "2")["late"]["outcome"], "wrong element")
 
     def test_retries_with_growing_delays_are_shown_one_by_one(self):
-        got = self.play("backoff", "baseline,hang,stall", "--limit", "20")
+        got = self.play("backoff", "baseline,hang,stall", "--limit", "60")
         for case in ("hang", "stall"):
             c = got[case]
             self.assertEqual((c["outcome"], c["requests"], c["gave_up"], c["same_body_again"]), ("gave up", 4, 4, 3))
             self.assertEqual([t["body"] for t in c["tries"]], ["first", "same as 1", "same as 2", "same as 3"])
-            for t in c["tries"]:
-                self.assertAlmostEqual(t["client_closed_after_seconds"], 0.6, delta=0.3)
-            for t, delay in zip(c["tries"], (0.3, 0.8, 1.6)):
-                self.assertAlmostEqual(t["next_request_after_seconds"], delay, delta=0.25)
+            # the clocks of the agent and of the proxy start a moment apart
+            closed = [t["client_closed_after_seconds"] for t in c["tries"]]
+            delays = [t["next_request_after_seconds"] for t in c["tries"][:3]]
+            self.assertGreaterEqual(min(closed), 0.5)
+            for delay, asked in zip(delays, (0.5, 2, 4)):
+                self.assertGreaterEqual(delay, asked - 0.5)
+            self.assertEqual(delays, sorted(delays))
+            self.assertLessEqual(sum(closed + delays), c["process"]["ended_after_seconds"] + 0.4)  # seven numbers with one digit
             self.assertIsNone(c["tries"][3]["next_request_after_seconds"])
             self.assertEqual(c["process"]["exit_code"], 1)
             shown = self.printed[self.printed.index(case + ", request by request:"):].split("\n\n")[0].splitlines()
@@ -311,17 +340,19 @@ class CheckTest(unittest.TestCase):
                                   "--cases", "hang", "--limit", "3", "--progress", "--report",
                                   os.path.join(self.folder, "beat.json"), "--", sys.executable, self.agent, "blind"],
                                  cwd=self.folder, env=dict(os.environ, PYTHONPATH=ROOT), stdout=subprocess.PIPE, text=True,
-                                 timeout=60)
+                                 timeout=SOON)
         beats = [line for line in process.stdout.splitlines() if line.endswith("so far")]
         self.assertGreaterEqual(len(beats), 2, process.stdout)
-        self.assertEqual(beats[1], "  hang: 2 s, 1 request and 0 clicks so far")
+        seconds = [int(re.match(r"  hang: (\d+) s, ", beat).group(1)) for beat in beats]
+        self.assertTrue(all(s >= i for i, s in enumerate(seconds, 1)), beats)
+        self.assertEqual(beats[-1], "  hang: %d s, 1 request and 0 clicks so far" % seconds[-1])
 
     def test_where_the_report_goes(self):
         def run(folder, *options):
             done = subprocess.run([sys.executable, "-m", "lateclick.check", "--upstream", self.upstream, "--page-port",
                                    str(self.port), "--cases", "baseline", "--grace", "0", *options, "--", sys.executable,
                                    self.agent, "once"],
-                                  cwd=folder, env=dict(os.environ, PYTHONPATH=ROOT), stdout=subprocess.PIPE, text=True, timeout=60)
+                                  cwd=folder, env=dict(os.environ, PYTHONPATH=ROOT), stdout=subprocess.PIPE, text=True, timeout=SOON)
             self.assertEqual(done.returncode, 0, done.stdout)
             return done.stdout.strip().rsplit("Report: ", 1)[1]
         with tempfile.TemporaryDirectory() as folder:
@@ -354,56 +385,56 @@ class CheckTest(unittest.TestCase):
 
     def test_ctrl_c_ends_everything_and_prints_what_is_known(self):
         pids = os.path.join(self.folder, "pids")
-        process = self.start("--upstream", self.upstream, "--cases", "baseline,hang", "--limit", "60", "--", sys.executable,
+        process = self.start("--upstream", self.upstream, "--cases", "baseline,hang", "--limit", "300", "--", sys.executable,
                              self.agent, "stubborn", pids)
-        lines = []
-        for line in process.stdout:
-            lines.append(line)
-            if line.startswith("hang"):
-                break
-        time.sleep(2)
+        self.read_to(process, "hang")
+
+        def started():
+            """The numbers in the file of the agent that runs now. The one of the baseline is gone."""
+            found = []
+            for name in os.listdir(self.folder):
+                if name.startswith("pids-"):
+                    with open(os.path.join(self.folder, name)) as f:
+                        text = f.read()
+                    if text.endswith("\n") and alive(int(text.split()[0])):
+                        found.append(text.split())
+            return found
+        self.assertTrue(wait_for(started))
+        children, = started()
+        time.sleep(3)  # from here on it only has to send its request
         process.send_signal(signal.SIGINT)
-        out, errors = process.communicate(timeout=30)
+        out, errors = process.communicate(timeout=SOON)
         self.assertEqual((process.returncode, errors), (130, ""))
         self.assertIn("still waiting", out)
-        self.assertIn("Findings: none", out)  # two seconds are too few to say that it does not give up
+        self.assertIn("Findings: none", out)  # a few seconds are too few to say that it does not give up
         with open(self.out) as f:
             report = json.load(f)
         self.assertEqual((report["result"], report["cases"][1]["ended_by"]), ("interrupted", "Ctrl+C"))
         self.assertEqual(report["cases"][1]["process"]["ended"], "KILL")
-        with open(pids) as f:
-            pids = f.read().split()
-            self.assertEqual(len(pids), 3)
-            for pid in pids:
-                self.assertFalse(alive(int(pid)), pid)
+        self.assertEqual(len(children), 3)
+        self.assertTrue(wait_for(lambda: not any(alive(int(pid)) for pid in children)), children)
 
     def test_by_hand_with_the_enter_key(self):
-        process = self.start("--upstream", self.upstream, "--cases", "baseline,hang", "--limit", "20", "--proxy-port",
+        process = self.start("--upstream", self.upstream, "--cases", "baseline,hang", "--limit", "100", "--proxy-port",
                              str(free_port()), "--wait", stdin=subprocess.PIPE)
-        said, urls = [], {}
-        while not said or not said[-1].startswith("baseline: start"):
-            said.append(process.stdout.readline())
-            words = said[-1].split()
-            if words[:1] in (["page"], ["model"]):
-                urls[words[0]] = words[1]
+        said = [line.split() for line in self.read_to(process, "baseline: start")]
+        urls = {words[0]: words[1] for words in said if words[:1] in (["page"], ["model"])}
         env = dict(os.environ, LATE_CLICK_PAGE=urls["page"], OPENAI_BASE_URL=urls["model"], LATE_CLICK_TASK="t")
         for case in ("baseline", "hang"):
             if case == "hang":
-                while not process.stdout.readline().startswith("Next is hang"):
-                    pass
                 process.stdin.write("\n")
                 process.stdin.flush()
-                while not process.stdout.readline().startswith("hang: start"):
-                    pass
+                self.read_to(process, "hang: start")
             agent = subprocess.Popen([sys.executable, self.agent, "impatient"], env=env, stdout=subprocess.DEVNULL)
             self.addCleanup(agent.wait)
             self.addCleanup(agent.kill)
             if case == "hang":
-                self.assertEqual(agent.wait(timeout=20), 7)
-            else:
-                time.sleep(1.5)
+                self.assertEqual(agent.wait(timeout=SOON), 7)
+            else:  # it clicks without end, and the case ends with the first click
+                self.read_to(process, "Next is hang")
                 agent.kill()
-        out, errors = process.communicate("\n", timeout=30)
+                agent.wait()
+        out, errors = process.communicate("\n", timeout=SOON)
         self.assertEqual((process.returncode, errors), (0, ""), out)
         with open(self.out) as f:
             hang = json.load(f)["cases"][1]
@@ -424,11 +455,11 @@ class CheckTest(unittest.TestCase):
 
     def test_a_command_that_is_not_there_or_ends_at_once(self):
         process = self.start("--upstream", self.upstream, "--", "no-such-command-here")
-        _, errors = process.communicate(timeout=30)
+        _, errors = process.communicate(timeout=SOON)
         self.assertEqual((process.returncode, errors.count("\n")), (1, 1), errors)
         self.assertIn("cannot start no-such-command-here: No such file", errors)
         process = self.start("--upstream", self.upstream, "--", sys.executable, "-c", "print('no config'); raise SystemExit(5)")
-        out, _ = process.communicate(timeout=30)
+        out, _ = process.communicate(timeout=SOON)
         self.assertEqual(process.returncode, 2)
         self.assertRegex(out, r"the command ended after \d\.\d s with exit code 5")
         self.assertIn("  no config", out)

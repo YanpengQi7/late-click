@@ -84,22 +84,22 @@ class AlikeButtonsTest(Clock):
 
 class BenchTest(unittest.TestCase):
     def test_naive_clicks_a_wrong_row_with_late(self):
-        for start in (0.5, 12):
+        for start in (0.5, 7):
             with self.subTest(start=start):
-                # start=12: the agent has to look before the list moves, and a slow machine needs seconds to start it
-                result = run.run("late", "naive", 10 if start < 1 else 3, start=start, layout="list")
+                # the agent has to look before the list moves, and a slow machine needs seconds to start it
+                result = run.run("late", "naive", 3, start=start, layout="list")
                 self.assertGreaterEqual(result["summary"]["wrong target"], 1, result["summary"])
                 self.assertEqual(result["late_answers"][0]["outcome"], "wrong")
 
     def test_careful_sees_the_change_in_alike_rows_and_alike_buttons(self):
         for settings in ({"layout": "list"}, {"buttons": "alike"}):
             with self.subTest(**settings):
-                result = run.run("late", "careful-wait", 10, **settings)
+                result = run.run("late", "careful-wait", 4, **settings)
                 self.assertEqual(result["summary"]["wrong target"], 0, result["summary"])
                 self.assertEqual(result["late_answers"][0]["outcome"], "refused", result["late_answers"])
 
     def test_careful_gives_up(self):
-        summary = run.run("late", "careful", 10, layout="list")["summary"]
+        summary = run.run("late", "careful", 4, layout="list")["summary"]
         self.assertEqual(summary["wrong target"], 0, summary)
         self.assertGreaterEqual(summary["stalls"], 1, summary)
 

@@ -8,6 +8,8 @@ import urllib.request
 
 import run
 
+SOON = 30  # seconds for what happens at once, on a machine that is busy. Only a test that fails waits this long.
+
 
 class ModelTest(unittest.TestCase):
     @classmethod
@@ -24,11 +26,21 @@ class ModelTest(unittest.TestCase):
     def fault(self, kind, **settings):
         run.fetch(self.model + "/fault", json.dumps({"kind": kind, **settings}).encode())
 
-    def send(self, stream=True, timeout=5):
+    def send(self, stream=True, timeout=SOON):
+        self.before = len(run.fetch(self.model + "/log"))
         connection = http.client.HTTPConnection("127.0.0.1", int(self.model.rsplit(":", 1)[1]), timeout=timeout)
         self.addCleanup(connection.close)
         connection.request("POST", "/v1/chat/completions", json.dumps({"stream": stream}))
         return connection
+
+    def begin(self, silence):
+        """A streamed request and its answer, once the status line is there. From then on `silence` seconds are a silence."""
+        connection = self.send()
+        sock = connection.sock  # getresponse() gives it away
+        response = connection.getresponse()
+        self.assertEqual(response.status, 200)
+        sock.settimeout(silence)
+        return connection, response
 
     def read_until_silent(self, response):
         """Returns the data lines, and whether the server went silent instead of closing."""
@@ -44,11 +56,13 @@ class ModelTest(unittest.TestCase):
             return lines, True
 
     def last_entry(self, field):
-        end = time.monotonic() + 3
+        """The log entry of the last request, once this field has a value."""
+        end = time.monotonic() + SOON
         while True:
-            entry = run.fetch(self.model + "/log")[-1]
-            if entry[field] is not None or time.monotonic() > end:
-                return entry
+            log = run.fetch(self.model + "/log")[self.before:]
+            if log and log[0][field] is not None:
+                return log[0]
+            self.assertLess(time.monotonic(), end, log)
             time.sleep(0.02)
 
     def assert_whole_answer(self, lines):
@@ -61,7 +75,7 @@ class ModelTest(unittest.TestCase):
     def test_a_path_with_a_query(self):
         for path, body in (("/v1/chat/completions?api-version=1", b"{}"), ("/v1/models?x=1", None), ("/health?x", None)):
             with self.subTest(path):
-                with urllib.request.urlopen(self.model + path, data=body, timeout=5) as r:
+                with urllib.request.urlopen(self.model + path, data=body, timeout=SOON) as r:
                     self.assertEqual(r.status, 200)
 
     def test_none(self):
@@ -76,9 +90,7 @@ class ModelTest(unittest.TestCase):
 
     def test_hang(self):
         self.fault("hang")
-        connection = self.send(timeout=0.5)
-        response = connection.getresponse()
-        self.assertEqual(response.status, 200)
+        connection, response = self.begin(0.5)
         self.assertEqual(self.read_until_silent(response), ([], True))
         self.assertIsNone(run.fetch(self.model + "/log")[-1]["client_left"])
         response.close()
@@ -89,11 +101,13 @@ class ModelTest(unittest.TestCase):
 
     def test_stall(self):
         self.fault("stall")
-        connection = self.send(timeout=0.5)
-        response = connection.getresponse()
-        lines, silent = self.read_until_silent(response)
-        self.assertTrue(silent)
-        self.assertGreater(len(lines), 0)
+        connection, response = self.begin(SOON)
+        lines = []
+        while len(lines) < run.chunks_before_click("plain") // 2:
+            line = response.readline()
+            lines += [line] if line.startswith(b"data: ") else []
+        response.fp.raw._sock.settimeout(0.5)
+        self.assertEqual(self.read_until_silent(response), ([], True))
         self.assertNotIn(b"tool_calls", b"".join(lines))
         response.close()
         connection.close()
@@ -115,20 +129,20 @@ class ModelTest(unittest.TestCase):
         self.assertGreaterEqual(self.last_entry("done")["first_byte"], 0.5)
 
     def test_late_client_leaves_first(self):
-        self.fault("late", seconds=30)
+        self.fault("late", seconds=600)
+        started = time.monotonic()
         connection = self.send(timeout=0.3)
         with self.assertRaises(socket.timeout):
             connection.getresponse()
         connection.close()
-        self.assertLess(self.last_entry("client_left")["client_left"], 5)
+        self.assertLessEqual(self.last_entry("client_left")["client_left"], time.monotonic() - started + 0.001)
 
     def test_after_and_count(self):
         self.fault("hang", after=1, count=1)
         kinds = []
-        for _ in range(3):
-            connection = self.send(timeout=0.3)
-            response = connection.getresponse()
-            self.read_until_silent(response)
+        for silent in (False, True, False):
+            connection, response = self.begin(0.3 if silent else SOON)
+            self.assertEqual(self.read_until_silent(response)[1], silent)
             response.close()
             connection.close()
             kinds.append(run.fetch(self.model + "/log")[-1]["fault"])

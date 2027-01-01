@@ -12,12 +12,12 @@ from lateclick.bridges import deskdive_run
 class DeskDiveTest(unittest.TestCase):
     def test_the_sandbox_lets_nothing_out(self):
         done = subprocess.run(deskdive_run.argv("http://192.0.2.1:80", "http://127.0.0.1:1"), stdout=subprocess.PIPE,
-                              stderr=subprocess.PIPE, text=True, env=deskdive_run.environment(), timeout=20)
+                              stderr=subprocess.PIPE, text=True, env=deskdive_run.environment(), timeout=60)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("PermissionDenied", done.stderr)
 
     def test_a_click_lands_on_save(self):
-        with mock.patch.object(deskdive_run, "SECONDS", 4):
+        with mock.patch.object(deskdive_run, "SECONDS", 8):
             result = run.run("none", "deskdive", style="deskdive")
         summary, events = result["summary"], result["events"]
         self.assertGreaterEqual(summary["save"], 2, summary)
@@ -32,17 +32,17 @@ class DeskDiveTest(unittest.TestCase):
         self.assertNotIn("confirmed", [e["event"] for e in events])
 
     def late_answer(self, move_window):
-        """What becomes of one answer that is 1.6 s late. The buttons swap every 1.5 s, so Save has moved when it arrives."""
-        screen_process, screen = run.start_server("lateclick.screen", "--period", "1.5")
+        """What becomes of one answer that is 4.5 s late. The buttons swap every 4 s, so Save has moved when it arrives."""
+        screen_process, screen = run.start_server("lateclick.screen", "--period", "4")
         self.addCleanup(run.stop, screen_process)
         model_process, model = run.start_server("lateclick.model", "--screen", screen, "--style", "deskdive",
-                                                "--fault", "late", "--seconds", "1.6", "--count", "1")
+                                                "--fault", "late", "--seconds", "4.5", "--count", "1")
         self.addCleanup(run.stop, model_process)
-        with mock.patch.object(deskdive_run, "SECONDS", 2.2):
+        with mock.patch.object(deskdive_run, "SECONDS", 7):
             argv = deskdive_run.argv(screen, model, move_window=move_window)
         run.fetch(screen + "/reset", b"")
         done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True,
-                              env=deskdive_run.environment(), timeout=20)
+                              env=deskdive_run.environment(), timeout=60)
         events = [json.loads(line) for line in done.stdout.splitlines()]
         return [(e["event"], e.get("hit") or e.get("reason")) for e in events if e["event"] in ("clicked", "refused")][0]
 
@@ -52,7 +52,7 @@ class DeskDiveTest(unittest.TestCase):
 
     def test_stop_during_a_hang(self):
         result = run.run("hang", "deskdive", style="deskdive", stop_after=1)
-        self.assertLess(result["summary"]["stop to end s"], 2)
+        self.assertLess(result["summary"]["stop to end s"], 10)  # it would hang on
         self.assertEqual(result["clicks"], [])
         self.assertIsNotNone(result["requests"][0]["client_left"])
 

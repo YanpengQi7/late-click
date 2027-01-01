@@ -87,6 +87,7 @@ def chunks_before_click(style):
 # Every process that a run starts, so that a signal can stop them all, also from the threads of run_all.py.
 LIVE, LOCK, STOPPING = set(), threading.RLock(), threading.Event()
 OURS = threading.Event()  # set when the signals are handled here, see on_signals
+STARTING, LATER = threading.Event(), []  # the main thread is starting a process, and the signals that came meanwhile
 
 
 def spawn(argv, **settings):
@@ -96,9 +97,19 @@ def spawn(argv, **settings):
         # Ctrl+C goes to every process of the terminal's group. In a session of their own the children do not get it, and so
         # print no tracebacks; kill_all ends them.
         settings.setdefault("start_new_session", OURS.is_set())
-        process = subprocess.Popen(argv, **settings)
-        LIVE.difference_update([p for p in LIVE if p.poll() is not None])
-        LIVE.add(process)
+        # A signal that comes while the main thread is in here waits until the new process is in LIVE. Else it would run on.
+        main = threading.current_thread() is threading.main_thread()
+        if main:
+            STARTING.set()
+        try:
+            process = subprocess.Popen(argv, **settings)
+            LIVE.difference_update([p for p in LIVE if p.poll() is not None])
+            LIVE.add(process)
+        finally:
+            if main:
+                STARTING.clear()
+                if LATER:
+                    LATER.pop()()
     return process
 
 
@@ -117,9 +128,12 @@ def on_signals():
     if signal.getsignal(signal.SIGHUP) != signal.SIG_IGN:  # ignored under nohup, and it stays so
         names.append(signal.SIGHUP)
 
-    def stop_everything(number, frame):
+    def stop_everything(*_):
         for name in names:
             signal.signal(name, signal.SIG_IGN)
+        if STARTING.is_set():
+            LATER.append(stop_everything)
+            return
         kill_all()
         raise KeyboardInterrupt
     for name in names:
@@ -144,6 +158,18 @@ def stop(process):
 def fetch(url, data=None):
     with urllib.request.urlopen(url, data=data, timeout=10) as r:
         return json.load(r)
+
+
+def last_log(model, seconds=5):
+    """The log of the model server after the agent has ended. The server needs a moment to see that it has left, and more of it on
+    a busy machine."""
+    time.sleep(0.2)
+    end = time.monotonic() + seconds
+    while True:
+        log = fetch(model + "/log")
+        if all(r["done"] is not None or r["client_left"] is not None for r in log) or time.monotonic() > end:
+            return log
+        time.sleep(0.05)
 
 
 def agent_argv(mode, screen, model, idle, seconds):
@@ -290,8 +316,7 @@ def run(scenario, agent, speed=1.0, idle=IDLE, start=0, style="plain", stop_afte
         if process.returncode:
             raise RuntimeError("the agent exited with code %d" % process.returncode)
         events = [json.loads(line) for line in output.splitlines()]
-        time.sleep(0.2)  # let the model server see that the agent has left
-        clicks, requests = fetch(screen + "/log"), fetch(model + "/log")
+        clicks, requests = fetch(screen + "/log"), last_log(model)
         started_at = fetch(screen + "/state")["started_at"]
         for process in reversed(servers):
             process.stop() if isinstance(process, freefall_run.Brain) else stop(process)

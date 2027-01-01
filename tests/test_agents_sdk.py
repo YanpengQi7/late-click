@@ -79,11 +79,13 @@ class BridgeTest(unittest.TestCase):
 
     def test_the_watcher_kills_the_example_when_the_bridge_is_gone(self):
         for word, killed in (("", True), ("done", False)):
-            sleeper = subprocess.Popen(["/bin/sleep", "30"])
+            sleeper = subprocess.Popen(["/bin/sleep", "600"])
             try:
-                subprocess.run([sys.executable, "-c", agents_sdk.WATCHER, str(sleeper.pid)], input=word, text=True, timeout=10)
-                time.sleep(0.2)
-                self.assertEqual(sleeper.poll(), -signal.SIGKILL if killed else None)
+                subprocess.run([sys.executable, "-c", agents_sdk.WATCHER, str(sleeper.pid)], input=word, text=True, timeout=60)
+                if killed:
+                    self.assertEqual(sleeper.wait(60), -signal.SIGKILL)
+                else:  # the watcher has ended, so nobody is left who could do it
+                    self.assertIsNone(sleeper.poll())
             finally:
                 sleeper.kill()
                 sleeper.wait()
@@ -115,4 +117,4 @@ class RealExampleTest(unittest.TestCase):
         result = run.run("hang", "agents-sdk", style="agents-sdk", stop_after=5)
         summary = result["summary"]
         self.assertEqual((summary["model calls"], summary["left running"]), (1, 0))
-        self.assertLess(summary["stop to end s"], 5, result["events"])
+        self.assertLess(summary["stop to end s"], agents_sdk.STOP_WAIT, result["events"])  # then it would be killed

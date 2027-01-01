@@ -29,6 +29,7 @@ SSE = b"".join(EVENTS)
 JSON = json.dumps({"answer": "x" * 990}).encode()
 SECRETS = {"Authorization": "Bearer sk-secret-1", "x-api-key": "sk-secret-2", "api-key": "sk-secret-3",
            "Cookie": "session=sk-secret-4"}
+SOON = 30  # seconds for what happens at once, on a machine that is busy. Only a test that fails waits this long.
 
 
 class FakeUpstream(ThreadingHTTPServer):
@@ -42,6 +43,7 @@ class FakeUpstream(ThreadingHTTPServer):
     def __init__(self):
         self.mode, self.gap, self.got, self.left = "sse", 0.02, [], threading.Event()
         self.events, self.linger = EVENTS, 0  # of sse; seconds between the last event and the end of the stream
+        self.go = None  # a semaphore: after each event the stream waits for it, not for `gap`
         super().__init__(("127.0.0.1", 0), FakeHandler)
         self.url = "http://127.0.0.1:%d" % self.server_address[1]
         threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
@@ -97,7 +99,10 @@ class FakeHandler(BaseHTTPRequestHandler):
                     if up.mode == "broken":
                         self.close_connection = True
                         return
-                    time.sleep(up.gap)
+                    if up.go:
+                        up.go.acquire(timeout=SOON)
+                    else:
+                        time.sleep(up.gap)
                 time.sleep(up.linger)
                 self.chunk(b"")
             except OSError:
@@ -117,7 +122,7 @@ class Case(unittest.TestCase):
         self.addCleanup(lambda: p.stopping or p.stop())
         return p
 
-    def ask(self, p, body=b'{"q": 1}', path=CHAT, method="POST", headers=None, timeout=5):
+    def ask(self, p, body=b'{"q": 1}', path=CHAT, method="POST", headers=None, timeout=SOON):
         """An open request: the connection, not yet read."""
         c = http.client.HTTPConnection("127.0.0.1", p.port, timeout=timeout)
         self.addCleanup(c.close)
@@ -133,13 +138,22 @@ class Case(unittest.TestCase):
 
     def entry(self, p, i=-1, wait=lambda e: e["end"]):
         """A log entry, once the request has ended."""
-        end = time.monotonic() + 5
+        end = time.monotonic() + SOON
         while time.monotonic() < end:
             found = p.entries()
             if len(found) > max(i, 0) and wait(found[i]):
                 return found[i]
             time.sleep(0.01)
         self.fail("no such log entry: %s" % p.entries())
+
+    def arrive(self, p, i=-1):
+        """Waits until the proxy has the whole request, so that what follows is not shorter on its clock than on ours."""
+        return self.entry(p, i, lambda e: e["body_bytes"] is not None)
+
+    def assert_lasted(self, seconds, least, started):
+        """Not shorter than asked, and not longer than it can have been: `started` is our own clock from before the request."""
+        self.assertGreaterEqual(seconds, least - 0.001)  # the log has three digits
+        self.assertLessEqual(seconds, time.monotonic() - started + 0.001)
 
     def silence(self, c, seconds=0.3):
         """Nothing arrives on this connection, and it stays open."""
@@ -148,7 +162,7 @@ class Case(unittest.TestCase):
             c.sock.recv(1)
 
     def control(self, p, path, body=None, headers=None):
-        c = http.client.HTTPConnection("127.0.0.1", p.control_port, timeout=5)
+        c = http.client.HTTPConnection("127.0.0.1", p.control_port, timeout=SOON)
         with contextlib.closing(c):
             c.request("GET" if body is None else "POST", path, None if body is None else json.dumps(body), headers or {})
             r = c.getresponse()
@@ -157,25 +171,21 @@ class Case(unittest.TestCase):
 
 class PassThroughTest(Case):
     def test_a_stream_is_not_buffered(self):
-        self.up.gap = 0.25
+        """The server sends the next event only when the client has the one before."""
+        self.up.go = threading.Semaphore(0)
         p = self.proxy()
-        started = time.monotonic()
         r = self.ask(p).getresponse()
-        seen = []
-        while True:
-            data = r.read1(65536)
-            if not data:
-                break
-            seen.append((time.monotonic() - started, data))
-        self.assertEqual(b"".join(d for _, d in seen), SSE)
-        self.assertEqual([d for _, d in seen], EVENTS)
-        self.assertLess(seen[0][0], 0.2)
-        for (a, _), (b, _) in zip(seen, seen[1:]):
-            self.assertGreater(b - a, 0.15)
+        for i, event in enumerate(EVENTS):
+            self.assertEqual(r.read1(65536), event)
+            if i == 0:
+                time.sleep(0.5)
+            self.up.go.release()
+        self.assertEqual(r.read(), b"")
         e = self.entry(p)
         self.assertEqual((e["fault"], e["end"], e["status"], e["client_left"]), ("none", "done", 200, None))
-        self.assertLess(e["first_body"] - e["upstream_first_body"], 0.1)
-        self.assertGreater(e["done"], 1)
+        for first, last in (("upstream_first_body", "upstream_done"), ("first_body", "last_byte"), ("first_body", "done")):
+            self.assertGreaterEqual(e[last] - e[first], 0.499, (first, last))  # the log has the pause where it was
+        self.assertLessEqual(e["upstream_first_body"], e["first_body"])
 
     def test_methods_paths_headers_and_bodies_go_through(self):
         self.up.mode = "json"
@@ -200,7 +210,7 @@ class PassThroughTest(Case):
         self.assertEqual((r.status, r.headers["Content-Length"], r.read()), (200, str(len(JSON)), b""))
         self.up.mode = "old"
         self.assertEqual(self.get(p)[:2], (200, SSE))
-        with socket.create_connection(("127.0.0.1", p.port), timeout=5) as s:  # an HTTP/1.0 client cannot read chunks
+        with socket.create_connection(("127.0.0.1", p.port), timeout=SOON) as s:  # an HTTP/1.0 client cannot read chunks
             s.sendall(b"POST /v1/responses HTTP/1.0\r\nContent-Length: 1\r\n\r\nx")
             answer = b"".join(iter(lambda: s.recv(4096), b""))
         self.assertNotIn(b"chunked", answer)
@@ -208,7 +218,7 @@ class PassThroughTest(Case):
 
     def test_a_chunked_request(self):
         p = self.proxy()
-        c = http.client.HTTPConnection("127.0.0.1", p.port, timeout=5)
+        c = http.client.HTTPConnection("127.0.0.1", p.port, timeout=SOON)
         self.addCleanup(c.close)
         c.request("POST", CHAT, iter([b"ab", b"cde"]), encode_chunked=True, headers={"Transfer-Encoding": "chunked"})
         self.assertEqual(c.getresponse().read(), SSE)
@@ -233,13 +243,15 @@ class PassThroughTest(Case):
     def test_a_real_hang_ends_upstream_when_the_client_leaves(self):
         self.up.mode = "silent"
         p = self.proxy()
+        started = time.monotonic()
         c = self.ask(p)
+        self.arrive(p)
         time.sleep(0.3)
         c.close()
-        self.assertTrue(self.up.left.wait(2))
+        self.assertTrue(self.up.left.wait(SOON))
         e = self.entry(p)
         self.assertEqual((e["fault"], e["end"], e["first_byte"]), ("none", "client left", None))
-        self.assertAlmostEqual(e["client_left"], 0.3, delta=0.15)
+        self.assert_lasted(e["client_left"], 0.3, started)
 
     def test_a_client_that_leaves_after_the_last_event_did_not_give_up(self):
         self.up.gap = 0.1
@@ -266,7 +278,7 @@ class PassThroughTest(Case):
         return self.entry(p)
 
     def test_the_last_event_is_the_end_also_when_the_server_lingers(self):
-        self.up.linger = 1
+        self.up.linger = SOON
         p = self.proxy()
         for last, name in ((b"data: [DONE]\n\n", "[DONE]"),
                            (b'event: response.completed\ndata: {"type": "response.completed"}\n\n', "response.completed"),
@@ -279,12 +291,12 @@ class PassThroughTest(Case):
                 self.up.events = [b'data: {"n": 1}\n\n', last]
                 e = self.leave_after(p, last)
                 self.assertEqual((e["end"], e["client_left"], e["last_event"], e["done"]), ("done", None, name, e["last_byte"]))
-                self.assertLess(e["done"], 0.5)
+                self.assertLess(e["done"], SOON / 2)
         self.assertIn("requests 7, with a fault 0", proxy.report(p.entries()))
         self.assertNotIn("gave up 1", proxy.report(p.entries()))
 
     def test_a_last_event_in_the_text_of_the_model_does_not_count(self):
-        self.up.linger = 1
+        self.up.linger = SOON
         p = self.proxy()
         text = json.dumps({"type": "response.output_text.delta", "delta": "event: message_stop data: [DONE] response.completed"})
         self.up.events = [b"event: response.output_text.delta\ndata: " + text.encode() + b"\n\n",
@@ -318,7 +330,7 @@ class PassThroughTest(Case):
         p = self.proxy(fault={"kind": "late", "seconds": 0.1})
         self.assertEqual(self.leave_after(p, JSON)["end"], "done")
 
-    def raw(self, p, head, body=b"", wait=0.2):
+    def raw(self, p, head, body=b"", wait=SOON):
         """What the proxy says before the body is sent, and the open socket after it."""
         s = socket.create_connection(("127.0.0.1", p.port), timeout=wait)
         self.addCleanup(s.close)
@@ -327,7 +339,7 @@ class PassThroughTest(Case):
             said = s.recv(4096)
         except socket.timeout:
             said = b""
-        s.settimeout(5)
+        s.settimeout(SOON)
         return s, said
 
     def test_expect_100_continue(self):
@@ -341,7 +353,7 @@ class PassThroughTest(Case):
 
     def test_a_hang_does_not_even_say_continue(self):
         p = self.proxy(fault={"kind": "hang"})
-        s, said = self.raw(p, "Expect: 100-continue\r\n", b"abc")
+        s, said = self.raw(p, "Expect: 100-continue\r\n", b"abc", wait=0.2)
         self.assertEqual(said, b"")
         s.sendall(b"abc")  # a client has to send the body after a while
         s.settimeout(0.2)
@@ -350,11 +362,14 @@ class PassThroughTest(Case):
         s.close()
         e = self.entry(p)
         self.assertEqual((e["end"], e["first_byte"], e["body_bytes"]), ("client left", None, 3))
-        s, _ = self.raw(p, "Expect: 100-continue\r\n", b"abc")  # and one that never sends it
+        started = time.monotonic()
+        s, _ = self.raw(p, "Expect: 100-continue\r\n", b"abc", wait=0.01)  # and one that never sends it
+        self.entry(p, 1, lambda e: True)
+        time.sleep(0.2)
         s.close()
         e = self.entry(p)
         self.assertEqual((e["id"], e["end"], e["body_bytes"]), (2, "client left", None))
-        self.assertAlmostEqual(e["client_left"], 0.2, delta=0.15)
+        self.assert_lasted(e["client_left"], 0.2, started)
 
     def test_a_body_that_never_comes_is_released(self):
         p = self.proxy(fault={"kind": "hang"}, max_hold=0.3)
@@ -365,7 +380,7 @@ class PassThroughTest(Case):
     def test_a_broken_request(self):
         p = self.proxy(fault={"kind": "hang"})
         for head in ("Content-Length: x", "Transfer-Encoding: gzip", "Transfer-Encoding: chunked\r\n\r\nzz"):
-            with self.subTest(head), socket.create_connection(("127.0.0.1", p.port), timeout=5) as s:
+            with self.subTest(head), socket.create_connection(("127.0.0.1", p.port), timeout=SOON) as s:
                 s.sendall(("POST /v1/x HTTP/1.1\r\n%s\r\n\r\n" % head).encode())
                 self.assertTrue(s.recv(4096).startswith(b"HTTP/1.1 400"))
 
@@ -400,31 +415,37 @@ class PassThroughTest(Case):
 class FaultTest(Case):
     def test_hang(self):
         p = self.proxy(fault={"kind": "hang"})
+        started = time.monotonic()
         c = self.ask(p)
+        self.arrive(p)
         self.silence(c)
         c.close()
         e = self.entry(p)
         self.assertEqual((e["fault"], e["first_byte"], e["sent_upstream"], e["end"]), ("hang", None, False, "client left"))
-        self.assertAlmostEqual(e["client_left"], 0.3, delta=0.15)
+        self.assert_lasted(e["client_left"], 0.3, started)
         self.assertEqual(self.up.got, [])
 
     def test_hang_with_forward_lets_the_server_finish(self):
-        self.up.gap = 0.15
+        self.up.go = threading.Semaphore(0)
         p = self.proxy(fault={"kind": "hang", "forward": True})
         c = self.ask(p)
         self.silence(c, 0.2)
         c.close()
+        self.assertIsNone(self.entry(p, wait=lambda e: e["client_left"])["upstream_done"])
+        for _ in EVENTS:
+            self.up.go.release()
         e = self.entry(p, wait=lambda e: e["upstream_done"])
-        self.assertLess(e["client_left"], e["upstream_done"])
+        self.assertLessEqual(e["client_left"], e["upstream_done"])
         self.assertEqual((e["first_byte"], len(self.up.got)), (None, 1))
         self.assertFalse(self.up.left.is_set())
 
     def test_stall_after_the_first_event(self):
-        self.up.gap = 0.1
+        self.up.gap, self.up.events = 0.1, EVENTS[:4] * 100  # it goes on until we stop it
         p = self.proxy(fault={"kind": "stall"})
         c = self.ask(p)
         r = c.getresponse()
         self.assertEqual(r.read1(65536), EVENTS[0])
+        self.entry(p, wait=lambda e: e["first_body"] is not None)
         c.sock.settimeout(0.5)
         with self.assertRaises(socket.timeout):
             r.read1(65536)
@@ -432,8 +453,8 @@ class FaultTest(Case):
         c.close()
         e = self.entry(p)
         self.assertEqual((e["done"], e["end"], e["upstream_done"]), (None, "client left", None))
-        self.assertGreater(e["client_left"] - e["last_byte"], 0.4)
-        self.assertTrue(self.up.left.wait(2))  # and the real server was told to stop
+        self.assertGreaterEqual(e["client_left"] - e["last_byte"], 0.499)
+        self.assertTrue(self.up.left.wait(SOON))  # and the real server was told to stop
 
     def stalled(self, p, expected):
         c = self.ask(p)
@@ -462,9 +483,9 @@ class FaultTest(Case):
 
     def test_slow(self):
         self.up.gap = 0
-        p = self.proxy(fault={"kind": "slow", "seconds": 0.15})
-        r = self.ask(p).getresponse()
+        p = self.proxy(fault={"kind": "slow", "seconds": 0.2})
         started, times, got = time.monotonic(), [], []
+        r = self.ask(p).getresponse()
         while True:
             data = r.read1(65536)
             if not data:
@@ -472,28 +493,31 @@ class FaultTest(Case):
             got.append(data)
             times.append(time.monotonic() - started)
         self.assertEqual(got, EVENTS)
-        for a, b in zip(times, times[1:]):
-            self.assertAlmostEqual(b - a, 0.15, delta=0.1)
+        for i, seconds in enumerate(times, 1):
+            self.assertGreaterEqual(seconds, 0.2 * i)
+        # One pause each and not two. A pause can take longer on a busy machine, but not each of them.
+        self.assertLess(min(b - a for a, b in zip(times, times[1:])), 0.4)
         self.up.mode = "gzip"  # events that we cannot see: the pieces as they come
         self.assertEqual(gzip.decompress(self.get(p)[1]), SSE)
 
     def test_late(self):
+        self.up.gap = 0.2
         for mode, whole in (("sse", SSE), ("json", JSON)):
             with self.subTest(mode):
                 self.up.mode = mode
-                p = self.proxy(fault={"kind": "late", "seconds": 0.6})
+                p = self.proxy(fault={"kind": "late", "seconds": 3})
                 status, body, first = self.get(p)
                 self.assertEqual((status, body), (200, whole))
-                self.assertGreaterEqual(first, 0.59)
+                self.assertGreaterEqual(first, 3)
                 e = self.entry(p)
-                self.assertLess(e["upstream_done"], 0.4)  # the answer was ready long before
-                self.assertGreaterEqual(e["first_byte"], 0.6)
-                self.assertLess(e["done"] - e["first_byte"], 0.1)
+                self.assertLess(e["upstream_done"], 3)  # the answer was ready before
+                self.assertGreaterEqual(e["first_byte"], 3)
+                self.assertLess(e["done"] - e["first_byte"], 1)  # all at once: the server took longer for its five events
 
     def test_late_waits_for_the_whole_answer(self):
         self.up.gap = 0.1
         p = self.proxy(fault={"kind": "late", "seconds": 0.1})
-        self.assertGreater(self.get(p)[2], 0.45)
+        self.assertGreaterEqual(self.get(p)[2], 0.5)
 
     def test_reset(self):
         p = self.proxy(fault={"kind": "reset"})
@@ -531,11 +555,12 @@ class FaultTest(Case):
 
     def test_a_forgotten_hang_is_released(self):
         p = self.proxy(fault={"kind": "hang"}, max_hold=0.3)
+        started = time.monotonic()
         with self.assertRaises(http.client.RemoteDisconnected):
             self.get(p)
         e = self.entry(p)
         self.assertEqual((e["end"], e["client_left"]), ("max hold", None))
-        self.assertAlmostEqual(e["closed"], 0.3, delta=0.15)
+        self.assert_lasted(e["closed"], 0.3, started)
 
     def test_presets_are_those_of_the_bench(self):
         import run
@@ -600,7 +625,7 @@ class LogTest(Case):
                         self.get(p, body, CHAT + "?key=sk-secret-6", headers=SECRETS)
                     except ConnectionResetError:
                         pass
-                with socket.create_connection(("127.0.0.1", p.port), timeout=5) as s:  # http.client quotes a bad value
+                with socket.create_connection(("127.0.0.1", p.port), timeout=SOON) as s:  # http.client quotes a bad value
                     s.sendall(b"GET /v1/x HTTP/1.1\r\nAuthorization: Bearer sk-secret-7\r\n folded\r\nConnection: close\r\n\r\n")
                     answer = b"".join(iter(lambda: s.recv(4096), b""))
                 served = json.dumps(self.control(p, "/__lateclick/log")[1])
@@ -625,9 +650,12 @@ class LogTest(Case):
         self.assertEqual((found[0]["sdk_retry"], found[0]["sdk_read_timeout"]), (1, None))
 
     def test_the_same_request_at_the_same_time_is_no_retry(self):
-        self.up.gap = 0.1
+        self.up.go = threading.Semaphore(0)
         p = self.proxy()
         open_ones = [self.ask(p, b"a") for _ in range(3)]
+        self.arrive(p, 2)
+        for _ in range(4 * len(EVENTS)):
+            self.up.go.release()
         for c in open_ones:
             self.assertEqual(c.getresponse().read(), SSE)
         self.get(p, b"a")  # and once more after them: neither
@@ -652,8 +680,12 @@ class LogTest(Case):
         self.entry(p, 6, lambda e: e["body_bytes"])
         for c in first:
             c.close()
-        self.up.gap = 0.1
-        for c in [self.ask(p, b"b"), self.ask(p, b"b")]:
+        self.up.go = threading.Semaphore(0)
+        again = [self.ask(p, b"b"), self.ask(p, b"b")]
+        self.arrive(p, 8)
+        for _ in range(2 * len(EVENTS)):
+            self.up.go.release()
+        for c in again:
             c.getresponse().read()
         self.assertEqual([(e["retry"], e["concurrent"]) for e in p.entries()][-2:], [(1, False), (1, False)])
 
@@ -686,16 +718,22 @@ class LogTest(Case):
 
     def test_a_retry_after_a_hang(self):
         p = self.proxy(fault={"kind": "hang", "count": 1})
+        started = time.monotonic()
         c = self.ask(p, b"a")
+        self.arrive(p)
         time.sleep(0.2)
         c.close()
         self.assertEqual(self.get(p, b"a")[0], 200)
         first, second = p.entries()
         self.assertEqual((first["end"], second["repeat_of"], second["retry"]), ("client left", 1, 1))
+        left = first["client_left"]
+        gap = second["t"] - (first["t"] + left)
+        self.assert_lasted(left, 0.2, started)
+        self.assertLessEqual(gap, time.monotonic() - started)
         text = proxy.report(p.entries())
-        self.assertRegex(text, r"hang .* 0\.[23] +0\.[23] +same again after 0\.[0-2] s")
+        self.assertRegex(text, r"hang .* %.1f +%.1f +same again after %.1f s" % (left, left, max(0, gap)))
         self.assertIn("requests 2, with a fault 1, retries of the same request 1", text)
-        self.assertRegex(text, r"hang: 1, client gave up 1 \(after 0\.[23] to 0\.[23] s\)")
+        self.assertIn("hang: 1, client gave up 1 (after %.1f to %.1f s)" % (left, left), text)
 
     def test_report_on_a_new_request_and_on_nothing(self):
         p = self.proxy(fault={"kind": "hang"})
@@ -704,8 +742,9 @@ class LogTest(Case):
             time.sleep(0.1)
             c.close()
             self.entry(p, wait=lambda e: e["end"] and e["id"] == (1 if body == b"a" else 2))
-        rows = proxy.report(p.entries()).splitlines()
-        self.assertRegex(rows[1], "new request after 0\.[0-2] s$")
+        first, second = p.entries()
+        rows = proxy.report([first, second]).splitlines()
+        self.assertRegex(rows[1], "new request after %.1f s$" % max(0, second["t"] - (first["t"] + first["client_left"])))
         self.assertRegex(rows[2], "nothing$")
 
 
@@ -773,7 +812,7 @@ class StartAndStopTest(Case):
                 p.stop()
             thread = threading.Thread(target=stop, daemon=True)
             thread.start()
-            thread.join(3)
+            thread.join(SOON)
             self.assertFalse(thread.is_alive())
             with self.assertRaises(OSError):
                 socket.create_connection(("127.0.0.1", p.port), timeout=1).close()
@@ -803,6 +842,7 @@ class StartAndStopTest(Case):
         lines = [child.stdout.readline() for _ in range(3)]
         self.assertRegex(lines[0], r"^proxy    http://127\.0\.0\.1:\d+ -> ")  # loopback without --listen
         child.port = int(re.search(r":(\d+) ->", lines[0]).group(1))
+        child.control_port = int(re.search(r":(\d+)/", lines[1]).group(1))
         return child
 
     def test_signals_release_held_connections(self):
@@ -812,11 +852,13 @@ class StartAndStopTest(Case):
                 child = self.start("--fault", "hang", "--after", "1", "--log", log)
                 self.assertEqual(self.get(child)[:2], (200, SSE))
                 held = self.ask(child)
-                self.silence(held, 0.2)
+                end = time.monotonic() + SOON
+                while [(e["end"], e["body_bytes"]) for e in self.control(child, "/__lateclick/log")[1]] != [("done", 8), (None, 8)]:
+                    self.assertLess(time.monotonic(), end)
+                    time.sleep(0.02)
                 child.send_signal(name)
-                held.sock.settimeout(3)
                 self.assertEqual(held.sock.recv(1), b"")
-                self.assertEqual(child.wait(5), 0)
+                self.assertEqual(child.wait(SOON), 0)
                 self.assertEqual(child.stderr.read(), "")
                 entries = proxy.read_log(log)
                 self.assertEqual([(e["fault"], e["end"], e["client_left"]) for e in entries],

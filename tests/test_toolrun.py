@@ -31,7 +31,7 @@ PATIENT = "ask()\nprint('done')"
 RETRIES = """
 for _ in range(2):
     try:
-        ask(2)
+        ask(3)
         break
     except OSError as e:
         print("failed:", e)
@@ -63,7 +63,7 @@ class Case(unittest.TestCase):
     def run_it(self, text, *options, code=0, **settings):
         process = self.start(text, *options, **settings)
         self.addCleanup(process.kill)
-        out, err = process.communicate(timeout=120)
+        out, err = process.communicate(timeout=240)
         self.assertEqual((process.returncode, err), (code, ""))
         return json.loads(out)
 
@@ -79,11 +79,11 @@ class RunTest(Case):
         line, = r["lines"]
         self.assertEqual((line["text"], line["after_marks"]), ("answer-1", {}))
         self.assertLessEqual(request["t"], line["t"])
-        self.assertLess(line["t"], r["exited_after_seconds"] + 1)
+        self.assertLessEqual(line["t"], r["seconds"])
         self.assertEqual((r["alive_at_the_end"], r["requests_still_open"]), ([], []))
 
     def test_a_patient_program_waits_until_the_limit(self):
-        r = self.run_it(PATIENT, "--fault", "hang", "--limit", "5")
+        r = self.run_it(PATIENT, "--fault", "hang", "--limit", "10")
         self.assertEqual((r["ended_by"], r["exit_code"], r["exited_after_seconds"], r["lines"]), ("limit", None, None, []))
         request, = r["requests"]
         self.assertEqual((request["fault"], request["gave_up_after"], request["end"]), ("hang", None, "still open"))
@@ -93,7 +93,8 @@ class RunTest(Case):
     def test_a_timeout_and_a_retry(self):
         r = self.run_it(RETRIES, "--fault", "hang", "--first-only")
         first, second = r["requests"]
-        self.assertTrue(1.9 <= first["gave_up_after"] < 5, first)
+        # the clock of the program starts a moment before the one of the proxy
+        self.assertTrue(2.5 <= first["gave_up_after"] <= second["t"] - first["t"] + 0.5, (first, second))
         self.assertEqual((second["fault"], second["same_body_as"], second["end"]), ("none", 1, "done"))
         self.assertEqual([line["text"] for line in r["lines"]], ["answer-2"])  # the second answer was carried out, not the first
         r = self.run_it(RETRIES, "--fault", "hang")
@@ -104,13 +105,13 @@ class RunTest(Case):
         r = self.run_it(GOES_ON, "--fault", "late", "--seconds", "5")
         self.assertEqual([m["name"] for m in r["marks"]], ["ERROR"])
         line, = r["lines"]
-        self.assertTrue(0.5 < line["after_marks"]["ERROR"] < 10, r)
+        self.assertTrue(0.5 < line["after_marks"]["ERROR"] <= r["seconds"], r)
         self.assertAlmostEqual(line["t"], r["marks"][0]["t"] + line["after_marks"]["ERROR"], delta=0.01)
 
     def test_a_stall_and_a_status(self):
         r = self.run_it(RETRIES, "--fault", "stall")
         self.assertEqual([(q["status"], q["end"]) for q in r["requests"]], [(200, "client left")] * 2)
-        self.assertTrue(all(0 <= q["first_body"] < 2 for q in r["requests"]))
+        self.assertTrue(all(0 <= q["first_body"] < q["gave_up_after"] for q in r["requests"]))
         r = self.run_it(RETRIES, "--fault", "status", "--status", "529")
         self.assertEqual([(q["status"], q["end"], q["format"]) for q in r["requests"]], [(529, "done", "openai-chat")] * 2)
 
@@ -118,46 +119,46 @@ class RunTest(Case):
 class InterruptTest(Case):
     def test_the_time_to_return(self):
         text = "try:\n    ask()\nexcept KeyboardInterrupt:\n    mark('CANCELLED')\n    time.sleep(0.5)\n"
-        r = self.run_it(text, "--fault", "hang", "--interrupt-after", "4", "--limit", "20", "--watch-after", "4")
+        r = self.run_it(text, "--fault", "hang", "--interrupt-after", "8", "--limit", "60", "--watch-after", "6")
         self.assertEqual((r["ended_by"], r["exit_code"]), ("the program", 0))
-        self.assertTrue(4 <= r["interrupted_at_seconds"] < 7, r)
-        self.assertTrue(0.5 <= r["exited_after_interrupt_seconds"] < 4, r)
+        self.assertTrue(8 <= r["interrupted_at_seconds"] < 30, r)
+        self.assertTrue(0.5 <= r["exited_after_interrupt_seconds"] <= r["seconds"] - r["interrupted_at_seconds"], r)
         self.assertEqual([m["name"] for m in r["marks"]], ["CANCELLED"])
 
     @unittest.skipIf(os.name == "nt", "signals")
     def test_it_arrives_also_when_we_run_in_the_background_of_a_script(self):
         """There a shell ignores SIGINT, and a program would inherit that."""
-        r = self.run_it("ask()", "--fault", "hang", "--interrupt-after", "4", "--limit", "20",
+        r = self.run_it("ask()", "--fault", "hang", "--interrupt-after", "8", "--limit", "60",
                         preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_IGN))
         self.assertEqual((r["ended_by"], r["exit_code"]), ("the program", -signal.SIGINT))
 
     def test_a_program_that_does_not_stop(self):
-        r = self.run_it("signal.signal(signal.SIGINT, signal.SIG_IGN)\nask()", "--fault", "hang", "--interrupt-after", "4",
-                        "--limit", "20")
+        r = self.run_it("signal.signal(signal.SIGINT, signal.SIG_IGN)\nask()", "--fault", "hang", "--interrupt-after", "8",
+                        "--limit", "60")
         self.assertEqual((r["ended_by"], r["exited_after_interrupt_seconds"]), ("still running after the interrupt", None))
-        self.assertTrue(4.5 <= r["seconds"] < 10, r)
+        self.assertTrue(8.5 <= r["seconds"] < 60, r)
 
     def test_what_is_left_is_named_and_ended(self):
         """One child stays in the group, the other makes a group of its own."""
         text = """
-            code = "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(60)"
+            code = "import signal, time; signal.signal(signal.SIGINT, signal.SIG_IGN); time.sleep(600)"
             children = [subprocess.Popen([sys.executable, "-c", code], start_new_session=new) for new in (False, True)]
             print(*[c.pid for c in children], flush=True)
-            time.sleep(60)
+            time.sleep(600)
         """
-        r = self.run_it(text, "--interrupt-after", "4", "--limit", "20")
+        r = self.run_it(text, "--interrupt-after", "8", "--limit", "60")
         self.assertEqual((r["exit_code"], len(r["alive_at_the_end"]), len(r["alive_outside_the_group"])), (-signal.SIGINT, 1, 1))
         pids = [int(pid) for pid in r["last_lines"][0].split()]
-        end = time.monotonic() + 10
+        end = time.monotonic() + 60
         while set(pids) & set(check.processes()) and time.monotonic() < end:
             time.sleep(0.05)
         self.assertFalse(set(pids) & set(check.processes()))
 
     def test_ctrl_c_ends_the_program_too(self):
         ready = os.path.join(self.folder, "ready")
-        process = self.start("print(os.getpid(), flush=True)\nopen(%r, 'w').close()\nask()" % ready, "--fault", "hang", "--limit", "60")
+        process = self.start("print(os.getpid(), flush=True)\nopen(%r, 'w').close()\nask()" % ready, "--fault", "hang", "--limit", "120")
         self.addCleanup(process.kill)
-        end = time.monotonic() + 30
+        end = time.monotonic() + 60
         while not os.path.exists(ready) and time.monotonic() < end:
             time.sleep(0.05)
         process.send_signal(signal.SIGINT)

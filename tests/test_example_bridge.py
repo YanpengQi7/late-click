@@ -19,7 +19,7 @@ class ExampleBridgeTest(unittest.TestCase):
         self.out = folder.name
 
     def play(self, scenario, *options):
-        done = subprocess.run([sys.executable, BRIDGE, scenario, "--speed", "10", "--out", self.out, *options],
+        done = subprocess.run([sys.executable, BRIDGE, scenario, "--speed", "4", "--out", self.out, *options],
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         with open(os.path.join(self.out, scenario + "-example.json")) as f:
@@ -36,7 +36,7 @@ class ExampleBridgeTest(unittest.TestCase):
     def test_it_reports_when_the_agent_gave_up_on_a_hang(self):
         result = self.play("hang", "--timeout", "20")
         self.assertEqual(result["clicks"], [])
-        self.assertAlmostEqual(result["summary"]["first stall s"], 20, delta=5)
+        self.assertTrue(18 <= result["summary"]["first stall s"] < 40, result["summary"])  # of the first try, not of two
         self.assertEqual(report.table([self.out])[0][0]["gave up min s"], result["summary"]["first stall s"])
 
 

@@ -88,7 +88,7 @@ class ServerTest(unittest.TestCase):
         return "http://127.0.0.1:%d" % server.server_address[1]
 
     def get(self, url, data=None):
-        with urllib.request.urlopen(url, data=data, timeout=5) as r:
+        with urllib.request.urlopen(url, data=data, timeout=30) as r:
             return r.read().decode()
 
     def test_the_page(self):

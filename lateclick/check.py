@@ -278,9 +278,9 @@ def answered_at(request):
 
 
 def answer_before(click, requests):
-    """The request whose answer came last before this click. The proxy writes the time of an answer down just after sending it, so a
-    fast click can seem to be earlier. A request that arrived after the click is never the reason for it, and times are too
-    coarse to say that of a fast agent, so the requests are counted when the click arrives."""
+    """The request whose answer came last before this click. Two threads write the two times down, so a fast click can seem to be a
+    little earlier. A request that arrived after the click is never the reason for it, and times are too coarse to say that of a
+    fast agent, so the requests are counted when the click arrives."""
     got = [r for r in requests[:click["requests_before"]] if answered_at(r) is not None and answered_at(r) <= click["t"] + SLACK
            and (r["status"] or 0) < 400]
     return max(got, key=answered_at) if got else None

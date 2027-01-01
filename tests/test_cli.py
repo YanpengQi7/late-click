@@ -19,6 +19,11 @@ def late_click(*argv):
                           stderr=subprocess.PIPE, text=True, timeout=60)
 
 
+def hear_ctrl_c():
+    """For a new process: also when the tests run in the background of a script, where a shell lets everything ignore SIGINT."""
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+
 class CliTest(unittest.TestCase):
     def test_every_command_has_its_own_help(self):
         for command in [*cli.MODULES, *cli.SCRIPTS]:
@@ -59,11 +64,31 @@ class CliTest(unittest.TestCase):
         for module in ("web", "screen", "toolmodel"):
             with self.subTest(module):
                 server = subprocess.Popen([sys.executable, "-m", "lateclick." + module], cwd=run.ROOT, text=True,
-                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, preexec_fn=hear_ctrl_c)
                 self.addCleanup(run.stop, server)
                 self.assertTrue(server.stdout.readline().strip().isdigit())
                 server.send_signal(signal.SIGINT)
-                self.assertEqual((server.wait(10), server.stderr.read()), (130, ""))
+                self.assertEqual((server.wait(60), server.stderr.read()), (130, ""))
+
+    def test_ctrl_c_in_the_moment_the_port_is_printed(self):
+        """Another process can read the port and send the signal before the server has gone on."""
+        program = """
+import os, runpy, signal, sys
+class Out:
+    def write(self, text):
+        return sys.__stdout__.write(text)
+    def flush(self):
+        sys.__stdout__.flush()
+        sys.stdout = sys.__stdout__
+        os.kill(os.getpid(), signal.SIGINT)
+sys.stdout = Out()
+sys.argv = ["x"]
+runpy.run_module("lateclick.screen", run_name="__main__")
+"""
+        done = subprocess.run([sys.executable, "-c", program], cwd=run.ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                              text=True, timeout=60, preexec_fn=hear_ctrl_c)
+        self.assertEqual((done.returncode, done.stderr), (130, ""))
+        self.assertTrue(done.stdout.strip().isdigit())
 
     def test_an_installed_package_says_why_a_real_agent_cannot_run(self):
         for bridge in run.REAL.values():  # adapt() changes all of them, and the other tests need them as they were

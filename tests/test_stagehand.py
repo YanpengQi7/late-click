@@ -64,7 +64,7 @@ class PartsTest(unittest.TestCase):
     @unittest.skipUnless(os.path.exists(stagehand_run.NODE), "no Node under agents/")
     def test_the_node_tests(self):
         done = subprocess.run([stagehand_run.NODE, "--test", os.path.join(run.ROOT, "bridges", "stagehand", "lib.test.mjs")],
-                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=60)
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stdout)
 
 
@@ -119,24 +119,25 @@ class RealTest(unittest.TestCase):
                 result, events = self.stop(how, "late")
                 self.assertEqual(result["summary"]["wrong after end"], 1)
                 self.assertEqual(events["stop_done"]["outcome"], "returned")
-                self.assertGreater(events["stop_done"]["took"], 2.5)  # it waited for the answer
+                # it waited for the answer: that comes 5 s after the request, and we stop 2 s after the start of the task
+                self.assertGreater(events["stop_done"]["took"], 2.5)
 
     def test_closing_the_browser_ends_a_hanging_act(self):
         result, events = self.stop("browser")
-        self.assertLess(result["summary"]["stop to end s"], 1)
+        self.assertLess(result["summary"]["stop to end s"], 8)  # it does not wait for the ten seconds of disconnect
         self.assertIn("connection closed", events["act_threw"]["message"])
         self.assertFalse(events["stop_done"]["browser_alive"])
 
     def test_disconnect_waits_ten_seconds_and_leaves_the_browser_open(self):
         result, events = self.stop("disconnect")
-        self.assertAlmostEqual(events["stop_done"]["took"], 10, delta=1)
-        self.assertAlmostEqual(result["summary"]["stop to end s"], 10, delta=1)
+        self.assertTrue(9.9 <= events["stop_done"]["took"] < 15, events)
+        self.assertTrue(9.9 <= result["summary"]["stop to end s"] < 15, result["summary"])
         self.assertIn("disconnected", events["act_threw"]["message"])
         self.assertTrue(events["stop_done"]["browser_alive"])
 
     def test_a_time_limit_around_act_does_not_stop_the_late_click(self):
         result, events = self.stop("race", "late", linger=6)
-        self.assertLess(result["summary"]["stop to end s"], 0.5)
+        self.assertLess(result["summary"]["stop to end s"], 2.5)  # the answer comes later, see close above
         self.assertEqual(result["summary"]["wrong after end"], 1)
         self.assertTrue(events["act_after_end"]["success"])
 
@@ -146,15 +147,17 @@ class RealTest(unittest.TestCase):
                                         "--out", out], cwd=run.ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             self.addCleanup(program.stdout.close)
             self.addCleanup(program.kill)
-            home, end = None, time.monotonic() + 30
+            home, end = None, time.monotonic() + 60
             while not home and time.monotonic() < end:
                 time.sleep(0.5)
                 home = next(iter(re.findall(r"--user-data-dir=(\S+)/stagehand-chrome-", " ".join(children(children_of(program.pid))))), None)
             self.assertTrue(home)
             self.assertTrue(browsers(home))
             program.terminate()
-            program.wait(20)
-            time.sleep(0.5)
+            program.wait(60)
+            end = time.monotonic() + 10
+            while browsers(home) and time.monotonic() < end:
+                time.sleep(0.5)
             self.assertEqual(browsers(home), [])
 
 

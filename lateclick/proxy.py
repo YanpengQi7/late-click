@@ -717,6 +717,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         if self.close_connection:
             self.send_header("Connection", "close")
+        now = self.now() if self.entry is not None else None  # before the client can have it, see send()
         try:
             self.end_headers()
             if self.command != "HEAD":
@@ -725,7 +726,6 @@ class Handler(BaseHTTPRequestHandler):
             if self.entry is not None:
                 raise
         if self.entry is not None:
-            now = self.now()
             self.entry.update(status=status, first_byte=now, first_body=now, last_byte=now, done=now, answer_bytes=len(data))
 
     def send_head(self):
@@ -747,8 +747,9 @@ class Handler(BaseHTTPRequestHandler):
         self.reader = Events(end) if end else None
         if status >= 400 or self.empty():
             self.settle(status < 400)
+        now = self.now()
         self.end_headers()
-        self.entry.update(status=status, first_byte=self.now(), last_byte=self.now())
+        self.entry.update(status=status, first_byte=now, last_byte=now)
 
     def empty(self):
         """Whether this answer has no body by the rules of HTTP."""
@@ -764,9 +765,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.entry["last_event"], complete = name, True
         if complete:
             self.settle(self.entry["last_event"] not in FAILED)
+        now = self.now()  # Before it is sent: on a busy machine the client can act on it before this thread goes on.
         self.wfile.write(b"%x\r\n%s\r\n" % (len(data), data) if self.chunked else data)
         self.sent += len(data)
-        self.entry["last_byte"], self.entry["answer_bytes"] = self.now(), self.sent
+        self.entry["last_byte"], self.entry["answer_bytes"] = now, self.sent
         if self.entry["first_body"] is None:
             self.entry["first_body"] = self.entry["last_byte"]
         if complete:
@@ -809,9 +811,10 @@ class Handler(BaseHTTPRequestHandler):
         if up.error:
             raise UpstreamBroke
         self.settle(True)
+        now = self.now()
         if self.chunked:
             self.wfile.write(b"0\r\n\r\n")
-        self.entry["done"] = self.now()
+        self.entry["done"] = now
         return False
 
     def pieces(self):

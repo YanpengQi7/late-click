@@ -8,6 +8,7 @@ import unittest
 import run
 from lateclick import formats, screen
 
+SOON = 30  # seconds for what happens at once, on a machine that is busy. Only a test that fails waits this long.
 STYLE = "agents-sdk"
 CLICK = {"x": 570, "y": 20}
 SIZE = (screen.WIDTH, screen.HEIGHT)
@@ -68,7 +69,7 @@ class ServerTest(unittest.TestCase):
                                                "--token-seconds", "0.001", *args)
         self.addCleanup(run.stop, process)
 
-    def send(self, body, timeout=5, headers=None):
+    def send(self, body, timeout=SOON, headers=None):
         connection = http.client.HTTPConnection("127.0.0.1", int(self.model.rsplit(":", 1)[1]), timeout=timeout)
         self.addCleanup(connection.close)
         connection.request("POST", "/v1/responses", json.dumps(body), headers or {})
@@ -115,7 +116,7 @@ class ServerTest(unittest.TestCase):
 
     def test_mute_sends_no_status_line_and_hang_does_when_streamed(self):
         self.start("--fault", "hang")
-        self.assertEqual(self.send({"stream": True}, timeout=0.5).getresponse().status, 200)
+        self.assertEqual(self.send({"stream": True}).getresponse().status, 200)
         self.start("--fault", "mute")
         for stream in (True, False):
             with self.assertRaises(socket.timeout):
@@ -123,30 +124,34 @@ class ServerTest(unittest.TestCase):
 
     def test_stall_sends_half_of_the_body(self):
         self.start("--fault", "stall")
-        response = self.send({}, timeout=0.5).getresponse()
+        response = self.send({}).getresponse()
         size, got = int(response.headers["Content-Length"]), b""
-        with self.assertRaises(socket.timeout):
-            while True:
-                got += response.read1(1000)
+        while len(got) < size // 2:
+            got += response.read1(1000)
         self.assertEqual(len(got), size // 2)
+        response.fp.raw._sock.settimeout(0.5)
+        with self.assertRaises(socket.timeout):
+            response.read1(1000)
 
     def test_late_and_slow_answer_after_the_delay(self):
         for fault, seconds in (("late", 0.5), ("slow", 0.5 / len(formats.chunks(STYLE, CLICK, *SIZE)))):
             self.start("--fault", fault, "--seconds", str(seconds))
             started = time.monotonic()
             self.assertEqual(self.ask({})["output"][0]["type"], "computer_call")
-            self.assertGreaterEqual(time.monotonic() - started, 0.45)
+            self.assertGreaterEqual(time.monotonic() - started, 0.499)
 
     def test_the_log_shows_when_the_client_left(self):
-        self.start("--fault", "late", "--seconds", "30")
+        self.start("--fault", "late", "--seconds", "600")
         connection = self.send({}, timeout=0.3)
         with self.assertRaises(socket.timeout):
             connection.getresponse()
         connection.close()
-        time.sleep(0.3)
-        entry = run.fetch(self.model + "/log")[0]
-        self.assertIsNone(entry["done"])
-        self.assertIsNotNone(entry["client_left"])
+        end, log = time.monotonic() + SOON, []
+        while not (log and log[0]["client_left"]):
+            self.assertLess(time.monotonic(), end, log)
+            time.sleep(0.02)
+            log = run.fetch(self.model + "/log")
+        self.assertIsNone(log[0]["done"])
 
     def test_a_request_that_is_sent_again_has_an_old_picture(self):
         self.start()

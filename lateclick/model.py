@@ -41,6 +41,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from . import formats, serving
 
 TOKEN_SECONDS = 0.035
+CATCH_UP = 1  # seconds that the pauses of one answer can be behind and still end on time
 KINDS = ("none", "hang", "stall", "slow", "late", "mute")
 
 
@@ -64,7 +65,14 @@ def serve(host, port, screen, fault, token_seconds=TOKEN_SECONDS, style="plain",
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
+            self.write(data)
+
+        def write(self, data):
+            """`sent`, the time of the last piece, is taken before it goes out: on a busy machine the client can act on it before
+            this thread goes on, and a click must not seem to come before its answer."""
+            self.sent = time.monotonic()
             self.wfile.write(data)
+            self.wfile.flush()
 
         def picture_seen(self, body, arrived, phase):
             """How old the picture in this request is: a client that tries again sends the old one again. The age counts from
@@ -89,9 +97,10 @@ def serve(host, port, screen, fault, token_seconds=TOKEN_SECONDS, style="plain",
             end = None if seconds is None else now + seconds
             if end is not None:
                 # The pauses of one answer are counted from the end of the one before, when that was a moment ago. A
-                # sleep that takes longer than asked, as on a busy machine, then does not add up over the chunks.
+                # sleep that takes longer than asked, as on a busy machine, then does not add up over the chunks. It can
+                # take longer than a whole pause when --speed makes those short, so the moment does not depend on `seconds`.
                 due = getattr(self, "due", None)
-                if due is not None and 0 <= now - due < min(seconds, 0.25):
+                if due is not None and 0 <= now - due < CATCH_UP:
                     end = due + seconds
                 self.due = end
             while end is None or time.monotonic() < end:
@@ -168,7 +177,7 @@ def serve(host, port, screen, fault, token_seconds=TOKEN_SECONDS, style="plain",
                                      "model": "late-click",
                                      "choices": [{"index": 0, "finish_reason": formats.finish_reason(style),
                                                   "message": formats.message(*answer)}]})
-                entry["done"] = round(time.monotonic() - arrived, 3)
+                entry["done"] = round(self.sent - arrived, 3)
             except (ClientLeft, OSError):
                 entry["client_left"] = round(time.monotonic() - arrived, 3)
 
@@ -185,10 +194,9 @@ def serve(host, port, screen, fault, token_seconds=TOKEN_SECONDS, style="plain",
             self.end_headers()
             entry["first_byte"] = round(time.monotonic() - arrived, 3)
             if kind == "stall":
-                self.wfile.write(data[:len(data) // 2])
-                self.wfile.flush()
+                self.write(data[:len(data) // 2])
                 self.wait(None)
-            self.wfile.write(data)
+            self.write(data)
 
         def stream(self, answer, kind, seconds, entry, arrived):
             if kind == "mute":
@@ -209,12 +217,11 @@ def serve(host, port, screen, fault, token_seconds=TOKEN_SECONDS, style="plain",
                 name = ""
                 if answer[0] in formats.RESPONSES_STYLES:
                     event, name = choice, "event: %s\n" % choice["type"]
-                self.wfile.write(f"{name}data: {json.dumps(event)}\n\n".encode())
-                self.wfile.flush()
+                self.write(f"{name}data: {json.dumps(event)}\n\n".encode())
                 if entry["first_byte"] is None:
-                    entry["first_byte"] = round(time.monotonic() - arrived, 3)
+                    entry["first_byte"] = round(self.sent - arrived, 3)
             if answer[0] not in formats.RESPONSES_STYLES:
-                self.wfile.write(b"data: [DONE]\n\n")
+                self.write(b"data: [DONE]\n\n")
 
     class Server(ThreadingHTTPServer):
         daemon_threads = True

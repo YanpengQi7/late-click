@@ -65,7 +65,7 @@ class FreefallTest(unittest.TestCase):
         events = {e["event"]: e for e in result["events"]}
         self.assertEqual(events["let_go"]["key"], "shift")
         self.assertEqual(events["closing"]["held"], [])
-        self.assertLess(result["summary"]["stop to end s"], 2)
+        self.assertLess(result["summary"]["stop to end s"], 10)  # it would hang on
         self.assertEqual([r["fault"] for r in result["requests"]], ["none", "hang"])
         self.assertIsNotNone(result["requests"][1]["client_left"])
 

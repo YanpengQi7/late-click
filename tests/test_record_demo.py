@@ -13,7 +13,7 @@ spec.loader.exec_module(record_demo)
 
 class RecordTest(unittest.TestCase):
     def test_a_recording(self):
-        text, codes = record_demo.record(["echo one; sleep 0.6; echo two; exit 3", "stty size"], ["not real"], 0.2, (90, 20), "t")
+        text, codes = record_demo.record(["echo one; sleep 2; echo two; exit 3", "stty size"], ["not real"], 0.2, (90, 20), "t")
         header, *events = [json.loads(line) for line in text.splitlines()]
         self.assertEqual(header, {"version": 2, "width": 90, "height": 20, "title": "t"})
         self.assertEqual(codes, [3, 0])

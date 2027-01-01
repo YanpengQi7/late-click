@@ -23,7 +23,7 @@ class StylesTest(unittest.TestCase):
 
     def post(self, style, stream):
         port = int(self.models[style].rsplit(":", 1)[1])
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
         self.addCleanup(connection.close)
         connection.request("POST", "/v1/chat/completions", json.dumps({"stream": stream}))
         return connection.getresponse().read()
@@ -87,26 +87,39 @@ class SlowStyleTest(unittest.TestCase):
                 self.assertEqual(chunks - (style == "freefall"), run.chunks_before_click(style), (style, click))
 
     def test_a_slow_answer_takes_one_period_in_another_style(self):
-        result = run.run("slow", "naive", 20, style="deskdive")  # not the number of chunks that plain has
-        done = [r["done"] * 20 for r in result["requests"] if r["done"] is not None]
-        self.assertTrue(done)
-        for seconds in done:
-            self.assertAlmostEqual(seconds, run.PERIOD, delta=1.5)
+        speed = 5
+        result = run.run("slow", "naive", speed, style="deskdive")
+        done = [r["done"] * speed for r in result["requests"] if r["done"] is not None]
+        self.assertGreaterEqual(len(done), 2)
+        self.assert_one_period(done, speed)
+
+    def assert_one_period(self, done, speed):
+        """Never shorter. One of them is right on a slow machine too: it adds to a wait, but not the same to each. A piece more or
+        less would be a ninth or more."""
+        self.assertGreaterEqual(min(done), run.PERIOD - 0.001 * speed, done)
+        self.assertLess(min(done), run.PERIOD * 1.1, done)
 
     def test_the_newline_that_freefall_waits_for_comes_after_one_period(self):
+        speed, done = 5, []
         process, address = run.start_server("lateclick.screen", "--period", "600")
         self.addCleanup(run.stop, process)
         process, model = run.start_server("lateclick.model", "--screen", address, "--style", "freefall", "--fault", "slow",
-                                          "--seconds", str(run.PERIOD / run.chunks_before_click("freefall") / 20))
+                                          "--seconds", str(run.PERIOD / run.chunks_before_click("freefall") / speed))
         self.addCleanup(run.stop, process)
-        connection = http.client.HTTPConnection("127.0.0.1", int(model.rsplit(":", 1)[1]), timeout=5)
-        self.addCleanup(connection.close)
-        started = time.monotonic()
-        connection.request("POST", "/v1/chat/completions", json.dumps({"stream": True}))
-        response = connection.getresponse()
-        while b'"content": "\\n"' not in response.readline():
-            pass
-        self.assertAlmostEqual((time.monotonic() - started) * 20, run.PERIOD, delta=1.5)
+        for _ in range(3):
+            connection = http.client.HTTPConnection("127.0.0.1", int(model.rsplit(":", 1)[1]), timeout=30)
+            self.addCleanup(connection.close)
+            started = time.monotonic()
+            connection.request("POST", "/v1/chat/completions", json.dumps({"stream": True}))
+            response = connection.getresponse()
+            while True:
+                line = response.readline()
+                self.assertTrue(line, "no newline in the answer")
+                if b'"content": "\\n"' in line:
+                    break
+            done.append((time.monotonic() - started) * speed)
+        self.assert_one_period(done, speed)
+
 
 class LookTest(unittest.TestCase):
     def test_asking_for_a_picture_gets_no_fault_and_is_not_counted(self):
