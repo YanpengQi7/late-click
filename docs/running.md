@@ -13,7 +13,8 @@ The third-party agents run only from a checkout, because their code is under `ag
 | `late-click report` | `python3 report.py` | the table from result files |
 | `late-click check` | `python3 -m lateclick.check` | your own agent with your real model server, see [check.md](check.md) |
 | `late-click proxy` | `python3 -m lateclick.proxy` | faults between your agent and your real model server |
-| `late-click screen`, `web`, `model`, `loop` | `python3 -m lateclick.screen`, ... | the parts, one by one |
+| `late-click toolrun` | `python3 -m lateclick.toolrun` | one program with one tool and no screen, see [toolrun.md](toolrun.md) |
+| `late-click screen`, `web`, `model`, `loop`, `toolmodel` | `python3 -m lateclick.screen`, ... | the parts, one by one |
 | `late-click evidence` | `python3 evidence.py` | copy results without the names of this computer, or pack them |
 
 ## The parts
@@ -24,6 +25,7 @@ The third-party agents run only from a checkout, because their code is under `ag
 - `lateclick/model.py`: a fake model server for the OpenAI chat completions and responses APIs. It answers with the place of the
   target at the time the request arrived.
 - `lateclick/proxy.py`: the faults without the fake model, see [proxy.md](proxy.md).
+- `lateclick/toolrun.py` and `lateclick/toolmodel.py`: a run without a screen, and its fake model server. The bench itself does not use them.
 - `lateclick/loop.py`: two small reference agents.
   - `naive`: no timeout, clicks whatever comes back. It is the control that should fail.
   - `careful`: gives up after 5 s without a byte. Before a click it takes a new picture and drops the answer unless the 40 lines

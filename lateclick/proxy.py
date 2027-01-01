@@ -72,8 +72,9 @@ BUFFER = 64 * 1024 * 1024  # how much of an answer is kept while the client gets
 HOP_BY_HOP = {"connection", "keep-alive", "proxy-connection", "proxy-authenticate", "proxy-authorization", "te", "trailer",
               "transfer-encoding", "upgrade"}
 CONTROL = "/__lateclick/"
+NUMBER_HEADER = "X-Late-Click-Request"
 # The last event of a streamed answer: OpenAI's Responses API, Anthropic, and an error that ends the stream. Chat completions end
-# with "data: [DONE]", Ollama's own API with a line that says "done": true.
+# with "data: [DONE]", Ollama's own API with a line that says "done": true, Gemini with a finishReason for every candidate.
 LAST_EVENTS = ("response.completed", "response.incomplete", "response.failed", "message_stop", "error")
 FAILED = ("response.failed", "error")
 SECRET_PART = re.compile(r"[;?#]|%3[bf]|%23", re.I)  # what comes after one of these can be a key
@@ -225,7 +226,7 @@ def last_event(event):
     data = b"\n".join(data)
     if data == b"[DONE]":
         return "[DONE]"
-    if b'"done"' not in data and not any(n.encode() in data for n in LAST_EVENTS):
+    if b'"done"' not in data and b'"finishReason"' not in data and not any(n.encode() in data for n in LAST_EVENTS):
         return None  # nearly every event: do not parse it
     try:
         data = json.loads(data)
@@ -237,6 +238,9 @@ def last_event(event):
         return data["type"]
     if data.get("error") and "choices" not in data and "type" not in data:
         return "error"
+    candidates = data.get("candidates")
+    if isinstance(candidates, list) and candidates and all(isinstance(c, dict) and c.get("finishReason") for c in candidates):
+        return "finishReason"
     return "done" if data.get("done") is True and "type" not in data else None
 
 
@@ -921,13 +925,14 @@ class Proxy:
     """The proxy as an object: start(), set_fault(), entries(), stop()."""
 
     def __init__(self, upstream, listen=("127.0.0.1", 0), control_port=0, fault=None, log=None, max_hold=MAX_HOLD, ca_file=None,
-                 allow_origins=(), quiet=False):
+                 allow_origins=(), quiet=False, tell_number=False):
         if not max_hold > 0 or not math.isfinite(max_hold):
             raise ValueError("the maximum hold time must be more than 0")
         self.max_hold, self.target = max_hold, Target(upstream, ca_file)
         self.lock, self.running, self.stopping, self.file = threading.Lock(), False, False, None
         self.allow_origins = {o.strip().lower().rstrip("/") for o in allow_origins}
         self.quiet, self.refused = quiet, 0
+        self.tell_number = tell_number  # tells the upstream the id of each request, for our own fake model (toolrun.py)
         self.set_fault(fault or {"kind": "none"})
         self.started, self.ids = time.monotonic(), 0
         self.log, self.same, self.open, self.calls = collections.deque(maxlen=10000), {}, {}, set()
@@ -1073,6 +1078,8 @@ class Proxy:
         sent = [("Host", self.target.host_header)] + [(k, v) for k, v in headers.items() if k.lower() not in dropped]
         if body or method in ("POST", "PUT", "PATCH"):
             sent.append(("Content-Length", str(len(body))))
+        if self.tell_number:
+            sent.append((NUMBER_HEADER, str(entry["id"])))
         up = Upstream(self.target, method, self.target.prefix + path, sent, body, entry, arrived, discard, limit)
         entry["sent_upstream"] = True
         with self.lock:

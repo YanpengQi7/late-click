@@ -1,0 +1,8 @@
+# 31 December 2026, macOS on Apple silicon, Python 3.13.18. Four small programs with the real client libraries, against the fake model server
+# lateclick/toolmodel.py, without a fault. They check that the clients accept its answers. docs/toolrun.md says how to read a run.
+# The installed packages are in targets/NAME/requirements-lock.txt. VENV is openai for openai-chat and openai-responses, and otherwise NAME.
+# PACKAGE=VERSION is the line of targets/NAME/requirements.txt. Each run was made once.
+
+python3 -m lateclick.toolrun --sandbox --home agents/fw/home-VENV --name NAME --package PACKAGE=VERSION --watch-after 1 \
+    --out evidence/2026-12-31-clients/runs/none-NAME.json -- agents/fw/venv-VENV/bin/python targets/NAME/main.py
+# and the same with --name NAME-stream, --out .../none-NAME-stream.json, and --stream after main.py

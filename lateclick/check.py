@@ -164,8 +164,13 @@ class Agent:
             if not data:
                 return
             *whole, rest = re.split(rb"[\r\n]+", self.rest + data)
-            self.lines.extend(line[:LINE_BUFFER] for line in whole if line.strip())
+            for line in whole:
+                if line.strip():
+                    self.heard(line)
             self.rest = rest[:LINE_BUFFER]
+
+    def heard(self, line):
+        self.lines.append(line[:LINE_BUFFER])
 
     def ended(self):
         if self.ended_at is None and self.process.poll() is not None:

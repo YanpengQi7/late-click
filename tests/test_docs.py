@@ -174,6 +174,24 @@ class ReadmeTest(unittest.TestCase):
             self.assertGreater(float(calls[2][0]) - float(calls[1][0]), 19)
 
 
+class ClientsTest(unittest.TestCase):
+    def test_every_format_was_checked_with_a_real_client(self):
+        """What docs/toolrun.md says above its table of formats."""
+        page, runs = flat("docs/toolrun.md"), runs_of("2026-12-31-clients", "none-*")
+        self.assertEqual(len(runs), 8)
+        for name, r in runs.items():
+            with self.subTest(name):
+                self.assertEqual((r["exit_code"], len(r["requests"]), [line["text"] for line in r["lines"]]), (0, 2, ["answer-1"]))
+                self.assertEqual({q["stream"] for q in r["requests"]}, {name.endswith("-stream")})
+                self.assertEqual(r["alive_at_the_end"] + r["alive_outside_the_group"] + r["requests_still_open"], [])
+                (package, version), = r["packages"].items()
+                target = name[len("none-"):].replace("-stream", "")
+                self.assertIn("%s %s" % (package, version), page)
+                self.assertIn("[%s](../targets/%s/main.py)" % (target, target), page)
+                for file in ("requirements.txt", "requirements-lock.txt"):
+                    self.assertIn("%s==%s\n" % (package, version), read(os.path.join(run.ROOT, "targets", target, file)))
+
+
 class EvidenceTest(unittest.TestCase):
     def test_every_folder(self):
         folders = [os.path.dirname(path) for path in glob.glob(os.path.join(EVIDENCE, "*", "summary.md"))]

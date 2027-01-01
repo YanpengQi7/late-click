@@ -72,15 +72,21 @@ def response(style, click, width, height, call_id="call_1"):
         item = {"id": "cu_" + call_id, "type": "computer_call", "call_id": call_id, "status": "completed",
                 "pending_safety_checks": [],
                 "actions": [{"type": "click", "button": "left", "x": click["x"], "y": click["y"]}]}
+    return response_with(item, call_id)
+
+
+def response_with(item, call_id, model="late-click"):
+    """The body of a Responses API reply around one output item."""
     return {"id": "resp_" + call_id, "object": "response", "created_at": int(time.time()), "status": "completed",
-            "model": "late-click", "output": [item], "parallel_tool_calls": False, "tool_choice": "auto", "tools": [],
+            "model": model, "output": [item], "parallel_tool_calls": False, "tool_choice": "auto", "tools": [],
             "error": None, "incomplete_details": None, "instructions": None, "metadata": {},
             "usage": {"input_tokens": 1, "input_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
                       "output_tokens": 1, "output_tokens_details": {"reasoning_tokens": 0}, "total_tokens": 2}}
 
 
 def response_events(whole):
-    """The same reply as the events of a stream. The click is in the last two, so half of them give none."""
+    """The same reply as the events of a stream. A click is in the last two, so half of them give none. The arguments of a
+    function call come in pieces, as from the real API."""
     item, open_ = whole["output"][0], dict(whole, status="in_progress", output=[], usage=None)
     events = [{"type": "response.created", "response": open_}, {"type": "response.in_progress", "response": open_}]
     if item["type"] == "message":
@@ -91,6 +97,12 @@ def response_events(whole):
         events += [dict(at, type="response.output_text.delta", delta=piece, logprobs=[]) for piece in pieces(part["text"], 4)]
         events += [dict(at, type="response.output_text.done", text=part["text"], logprobs=[]),
                    dict(at, type="response.content_part.done", part=part)]
+    elif item["type"] == "function_call":
+        at = {"item_id": item["id"], "output_index": 0}
+        events += [{"type": "response.output_item.added", "output_index": 0,
+                    "item": dict(item, status="in_progress", arguments="")}]
+        events += [dict(at, type="response.function_call_arguments.delta", delta=piece) for piece in pieces(item["arguments"], 4)]
+        events += [dict(at, type="response.function_call_arguments.done", arguments=item["arguments"])]
     else:
         events += [{"type": "response.output_item.added", "output_index": 0,
                     "item": dict(item, status="in_progress", actions=[])}]

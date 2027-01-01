@@ -273,13 +273,14 @@ class PassThroughTest(Case):
                            (b'data: {"type": "response.incomplete", "response": {}}\r\n\r\n', "response.incomplete"),
                            (b'data: {"type":"response.failed"}\n\n', "response.failed"),
                            (b'event: message_stop\ndata: {"type": "message_stop"}\n\n', "message_stop"),
+                           (b'data: {"candidates": [{"content": {}, "finishReason": "STOP"}]}\r\n\r\n', "finishReason"),
                            (b'data: {"error": {"message": "x"}}\n\n', "error")):
             with self.subTest(name):
                 self.up.events = [b'data: {"n": 1}\n\n', last]
                 e = self.leave_after(p, last)
                 self.assertEqual((e["end"], e["client_left"], e["last_event"], e["done"]), ("done", None, name, e["last_byte"]))
                 self.assertLess(e["done"], 0.5)
-        self.assertIn("requests 6, with a fault 0", proxy.report(p.entries()))
+        self.assertIn("requests 7, with a fault 0", proxy.report(p.entries()))
         self.assertNotIn("gave up 1", proxy.report(p.entries()))
 
     def test_a_last_event_in_the_text_of_the_model_does_not_count(self):
@@ -290,6 +291,15 @@ class PassThroughTest(Case):
                           b'data: {"choices": [{"delta": {"content": "\\"error\\" \\"done\\""}}]}\n\n']
         e = self.leave_after(p, b"choices")
         self.assertEqual((e["end"], e["last_event"], e["done"]), ("client left", None, None))
+
+    def test_gemini_ends_when_every_candidate_has_a_reason(self):
+        def event(*candidates):
+            return b"data: " + json.dumps({"candidates": list(candidates)}).encode() + b"\r\n\r\n"
+        done, open_ = {"index": 0, "finishReason": "MAX_TOKENS"}, {"index": 1, "content": {}}
+        self.assertEqual(proxy.last_event(event(done)), "finishReason")
+        said = {"content": {"parts": [{"text": '"finishReason": "STOP"'}]}}
+        for other in (event(open_), event(done, open_), event(said), event(), event("finishReason"), event(dict(open_, finishReason=None))):
+            self.assertIsNone(proxy.last_event(other))
 
     def test_events_that_arrive_in_parts(self):
         end = re.compile(rb"\r\n\r\n|\n\n|\r\r")

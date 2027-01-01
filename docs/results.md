@@ -9,6 +9,7 @@ All runs are from 30 and 31 December 2026, on one Mac, at full speed, with a fak
 | [2026-12-31](../evidence/2026-12-31/summary.md) | the desktop agents and the reference agents: the grid of late answers, one hang and one stall each |
 | [2026-12-31-web](../evidence/2026-12-31-web/summary.md) | the agents in a browser: the same grid, hangs, stalls, timeouts, Stop |
 | [2026-12-31-real](../evidence/2026-12-31-real/summary.md) | a real agent with real models, see [real-model.md](real-model.md). Not in the tables below |
+| [2027-01-01-frameworks](../evidence/2027-01-01-frameworks/commands.txt) | client libraries and frameworks with one tool and no screen, see [frameworks.md](frameworks.md). Not in the tables below |
 
 `commands.txt` in each folder has the commands. `python3 report.py evidence/2026-12-31/runs` builds the table again.
 

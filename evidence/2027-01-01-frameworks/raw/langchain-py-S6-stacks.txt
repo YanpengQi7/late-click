@@ -1,0 +1,50 @@
+Timeout (0:00:25)!
+Thread 0x0000000170fc3000 (most recent call first):
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpcore2/_backends/sync.py", line 128 in read
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpcore2/_sync/http11.py", line 206 in _receive_event
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpcore2/_sync/http11.py", line 173 in _receive_response_headers
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpcore2/_sync/http11.py", line 103 in handle_request
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpcore2/_sync/connection.py", line 98 in handle_request
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpcore2/_sync/connection_pool.py", line 233 in handle_request
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpx2/_transports/default.py", line 246 in handle_request
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpx2/_client.py", line 1082 in _send_single_request
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpx2/_client.py", line 1049 in _send_handling_redirects
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpx2/_client.py", line 1014 in _send_handling_auth
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/httpx2/_client.py", line 986 in send
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/_base_client.py", line 1728 in _send_request
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/lib/_client_auth.py", line 331 in sync_send_with_auth_retry
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/_client.py", line 198 in _send_with_auth_retry
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/lib/_client_auth.py", line 354 in sync_send_request
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/_client.py", line 219 in _send_request
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/_base_client.py", line 1866 in _request_with_retries
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/_base_client.py", line 1792 in request
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/_base_client.py", line 2173 in post
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/resources/chat/completions/completions.py", line 1692 in create
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/openai/_utils/_utils.py", line 298 in wrapper
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langchain_openai/chat_models/base.py", line 2014 in _stream
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langchain_core/language_models/chat_models.py", line 2214 in _generate_with_cache
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langchain_core/language_models/chat_models.py", line 1843 in generate
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langchain_core/language_models/chat_models.py", line 2103 in generate_prompt
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langchain_core/language_models/chat_models.py", line 581 in invoke
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langchain_core/runnables/base.py", line 6008 in invoke
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langchain/agents/factory.py", line 1527 in _execute_model_sync
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langchain/agents/factory.py", line 1557 in model_node
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langgraph/_internal/_runnable.py", line 476 in invoke
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langgraph/_internal/_runnable.py", line 788 in invoke
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langgraph/pregel/_retry.py", line 626 in run_with_retry
+  File "~/.local/share/uv/python/cpython-3.13.18-macos-aarch64-none/lib/python3.13/concurrent/futures/thread.py", line 59 in run
+  File "~/.local/share/uv/python/cpython-3.13.18-macos-aarch64-none/lib/python3.13/concurrent/futures/thread.py", line 93 in _worker
+  File "~/.local/share/uv/python/cpython-3.13.18-macos-aarch64-none/lib/python3.13/threading.py", line 995 in run
+  File "~/.local/share/uv/python/cpython-3.13.18-macos-aarch64-none/lib/python3.13/threading.py", line 1044 in _bootstrap_inner
+  File "~/.local/share/uv/python/cpython-3.13.18-macos-aarch64-none/lib/python3.13/threading.py", line 1015 in _bootstrap
+
+Thread 0x00000001f32c19c0 (most recent call first):
+  File "~/.local/share/uv/python/cpython-3.13.18-macos-aarch64-none/lib/python3.13/threading.py", line 359 in wait
+  File "~/.local/share/uv/python/cpython-3.13.18-macos-aarch64-none/lib/python3.13/threading.py", line 660 in wait
+  File "~/.local/share/uv/python/cpython-3.13.18-macos-aarch64-none/lib/python3.13/concurrent/futures/_base.py", line 306 in wait
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langgraph/pregel/_executor.py", line 115 in __exit__
+  File "~/.local/share/uv/python/cpython-3.13.18-macos-aarch64-none/lib/python3.13/contextlib.py", line 604 in __exit__
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langgraph/pregel/_loop.py", line 1999 in __exit__
+  File "<repo>/agents/fw/venv-langchain-py/lib/python3.13/site-packages/langgraph/pregel/main.py", line 3060 in stream
+  File "<repo>/targets/langchain-py/main.py", line 86 in run
+  File "<repo>/targets/langchain-py/main.py", line 117 in <module>

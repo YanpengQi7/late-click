@@ -1,0 +1,2 @@
+# exact pin, see requirements-lock.txt for everything that came with it
+crewai==1.15.56

@@ -35,6 +35,7 @@ The path of a request is added to the upstream as it is. So `/v1` belongs in one
 | --- | --- | --- |
 | OpenAI-compatible | `https://api.openai.com` | `http://127.0.0.1:8900/v1` (`OPENAI_BASE_URL` for the OpenAI SDKs) |
 | Anthropic-compatible | `https://api.anthropic.com` | `http://127.0.0.1:8900` (`ANTHROPIC_BASE_URL` for the Anthropic SDKs) |
+| Gemini API | `https://generativelanguage.googleapis.com` | `http://127.0.0.1:8900` (`GOOGLE_GEMINI_BASE_URL` for the Google GenAI SDKs) |
 | vLLM on this computer | `http://127.0.0.1:8000` | `http://127.0.0.1:8900/v1` |
 | Ollama on this computer | `http://127.0.0.1:11434` | `http://127.0.0.1:8900/v1`, or without `/v1` for its own API |
 
@@ -163,6 +164,7 @@ proxy counts an answer as complete when it has sent one of these:
 - `data: [DONE]`
 - `response.completed`, `response.incomplete` or `response.failed` (Responses API)
 - `message_stop` (Anthropic)
+- a chunk in which every candidate has a `finishReason` (Gemini)
 - an `error` event, or data that is only an `error`
 - a line with `"done": true` (Ollama's own API)
 
@@ -174,6 +176,7 @@ This stays unclear, and the log may say `client left` for a client that was cont
   giving up. `silent` helps: near 0 means that data was still coming.
 - A stream with another last event, or a compressed one. If the client closes, the proxy waits 0.3 s for the end of the real
   answer. If it comes in that time with nothing more in it, the answer was complete.
+- A Gemini server that puts a `finishReason` into every chunk. The first chunk then counts as the last one.
 - `"error"` inside a chat completion chunk that also has `choices` is not seen as an error.
 
 ## Limits

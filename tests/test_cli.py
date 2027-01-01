@@ -48,7 +48,7 @@ class CliTest(unittest.TestCase):
             taken.listen()
             port = str(taken.getsockname()[1])
             for argv in (["web", "--port", port], ["screen", "--port", port],
-                         ["model", "--port", port, "--screen", "http://127.0.0.1:1"],
+                         ["model", "--port", port, "--screen", "http://127.0.0.1:1"], ["toolmodel", "--port", port],
                          ["proxy", "--listen", "127.0.0.1:" + port, "--upstream", "http://127.0.0.1:1"]):
                 with self.subTest(argv[0]):
                     done = late_click(*argv)
@@ -56,7 +56,7 @@ class CliTest(unittest.TestCase):
                     self.assertRegex(done.stderr, r"^late-click[ a-z]*: cannot listen on 127\.0\.0\.1:%s: .*in use\n$" % port)
 
     def test_ctrl_c_ends_a_server_without_a_traceback(self):
-        for module in ("web", "screen"):
+        for module in ("web", "screen", "toolmodel"):
             with self.subTest(module):
                 server = subprocess.Popen([sys.executable, "-m", "lateclick." + module], cwd=run.ROOT, text=True,
                                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)

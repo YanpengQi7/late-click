@@ -1,0 +1,47 @@
+# 1 January 2027 (UTC), macOS on Apple silicon, CPython 3.13.18 and Node.js 22.24.0. Fifteen small programs, each with one client library or
+# one agent framework and one tool, against the fake model server lateclick/toolmodel.py through the fault proxy. docs/frameworks.md is the
+# page about them, docs/toolrun.md says how to read a run.
+#
+# setups.json has the installed versions of the packages that matter, the lock file with all of them, and the paths that were called.
+# Each run has its own command and its settings (fault, limit, Ctrl+C, environment) in the fields "command" and "settings". VENV and NODE
+# are folders with the packages of the lock file. The Node programs ran from a copy next to their packages.
+
+python3 -m lateclick.toolrun --sandbox --name NAME --fault FAULT ... --limit SECONDS --out FILE -- VENV/bin/python targets/TARGET/main.py ...
+python3 -m lateclick.toolrun --sandbox --name NAME --fault FAULT ... --limit SECONDS --out FILE -- node NODE/main.mjs ...
+
+# The files are called TARGET-CODE-VARIANT-NUMBER.json. A file without a number was run once. The codes:
+#
+#   R0          no fault
+#   R1, R2      hang: every request is accepted and never answered. R1 without a stream, R2 with a stream
+#   R3          stall: a stream stops after its first event. R3b: after a later event, for some targets after the tool call arrived.
+#               R3c: just before the last event. The number of events is in "settings"
+#   R4          the response headers arrive and no byte of the body. With and without a stream ("plain", "ns", "sync", "invoke", ...)
+#   R5          stop during a hang, 10 s after the start: Ctrl+C ("sigint"), or the way to cancel from code ("cancel", "abort", "token", ...).
+#               openai-*, anthropic* and google-genai*: the sync variants are Ctrl+C, the async and Node ones are cancel, R5sigint is Ctrl+C
+#   R6          every answer comes 20 s late, and the program has a timeout of 10 s without retries
+#   R7          only the first answer comes 20 s late, timeout 10 s, and the retries are the default ones. R7retry: with retries switched on
+#   R8          stop at 10 s as in R5, and the answer comes 20 s after the request
+#   R9...       a hang, a stall or headers only, with the timeout option that the project documents, set to 30 s
+#   R9c         langchain-js: the timeout of 30 s in the options of the call ("calltimeout"), for the agent ("stream") and for the model alone
+#               ("model"). R9c-none-model: the model alone without a fault
+#   R9toolrun-events2-chat-stream   google-genai: the same call through client.chats
+#   X503, R503  every request gets status 503
+#   D7          crewai: max_execution_time=20, and the answer comes after 40 s (D7-4: never)
+#   S1 ... S9   langchain-py: step_timeout (S1) and Ctrl+C in a sync stream (the others)
+#   N           vercel-ai: streamText without callbacks
+#   rep, repeat the same run again
+#   scaled      crewai: LLM(timeout=10) instead of the default of 600 s
+#   telemetry   crewai: with its telemetry and tracing at their defaults. The sandbox lets nothing out, so the server is out of reach
+#   collector   crewai: the same, with a small server inside the program in the place of the telemetry server
+#
+# All other runs of crewai had CREWAI_DISABLE_TELEMETRY=true and CREWAI_TRACING_ENABLED=false, and all runs of agents-sdk-tool-* had
+# OPENAI_AGENTS_DISABLE_TRACING set ("extra_env" in "settings").
+#
+# raw/langchain-py-S6-stacks.txt is the stack of every thread about 15 s after Ctrl+C in langchain-py-S6-sigint-stream-dump-1.json.
+#
+# Not here: 61 runs of crewai with a first version of the program, which printed one mark late, and 5 repeats that were cut off after
+# 398 s because the session was restarted. The 5 were run again. And the first 10 runs of langchain-py-R5-cancel-*: that program had no mark
+# before the cancel, so they did not show how long it took. The 10 here were made with the mark. In langchain-py-R8-cancel-* it is missing.
+#
+# The files were copied with
+#     python3 evidence.py evidence/2027-01-01-frameworks --from FOLDER

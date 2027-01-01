@@ -1,6 +1,7 @@
 __pycache__/
 results/*.json
 agents/
+node_modules/
 .venv/
 results/*/
 build/

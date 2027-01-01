@@ -19,6 +19,8 @@ MODULES = {  # command: (module, what it does)
     "web": ("lateclick.web", "the fake screen as a web page, for agents that drive a browser"),
     "model": ("lateclick.model", "the fake model server"),
     "loop": ("lateclick.loop", "the small reference agent"),
+    "toolrun": ("lateclick.toolrun", "run one program with one tool against one fault, without a screen"),
+    "toolmodel": ("lateclick.toolmodel", "the fake model server of toolrun"),
 }
 SCRIPTS = {  # command: (script, what it does)
     "run": ("run", "run one agent against one fault"),
@@ -32,7 +34,7 @@ OUTSIDE = ("late-click: this agent needs the third-party code under agents/, whi
 
 def usage():
     lines = ["usage: late-click COMMAND [options]", "", "What an agent does when its model server hangs.", "", "commands:"]
-    lines += ["  %-8s  %s" % (name, text) for name, (_, text) in {**MODULES, **SCRIPTS}.items()]
+    lines += ["  %-9s  %s" % (name, text) for name, (_, text) in {**MODULES, **SCRIPTS}.items()]
     lines += ["", "late-click COMMAND --help shows the options of a command. late-click --version shows the version."]
     return "\n".join(lines)
 

@@ -1,0 +1,2 @@
+{"name":"late-click-langchain-js","version":"0.0.0","private":true,"type":"module",
+ "dependencies":{"langchain":"1.6.16","@langchain/core":"1.5.7","@langchain/openai":"1.9.1","@langchain/langgraph":"1.8.2","zod":"^4"}}

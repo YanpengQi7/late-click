@@ -11,6 +11,8 @@ Text files in a --from folder are copied to OUT/raw/. The same command can be ru
 Paths, the user's names and the host name are replaced, and so are e-mail addresses, keys and the ids of sessions and requests. The
 script fails if one is left in any file of OUT.
 
+Results of `late-click toolrun` are copied whole, and a folder that has only these gets no table.
+
 Reports of `late-click check` can be copied too. Some agents print their own log as JSON, with data about the account in it. Of such
 lines only what the agent said and the commands it ran are kept.
 
@@ -103,6 +105,17 @@ def clean_check(result):
         case["process"], last_lines=own_words(case["process"]["last_lines"]))) for case in result["cases"]]))
 
 
+def clean_toolrun(result):
+    """The result of a `late-click toolrun`, for others to see. A traceback can quote a line of code like session_id=session.id."""
+    lines = ["(a line is left out)" if ACCOUNT.search(line) else line for line in result.get("last_lines", [])]
+    return clean(dict(result, last_lines=lines))
+
+
+def is_toolrun(result):
+    """Is this a result of `late-click toolrun`?"""
+    return isinstance(result, dict) and "marks" in result and "requests" in result and "summary" not in result
+
+
 def names_this_computer(text):
     """Is a path, a user name, a host name or something about an account left?"""
     return (any(word.lower() in text.lower() for word in private_words()) or bool(HOMES.search(text))
@@ -182,7 +195,7 @@ def sources(paths):
                 texts.append((name, text))
                 continue
             result = json.loads(text)
-            if not isinstance(result, dict) or not ("summary" in result or report.is_check(result)):
+            if not isinstance(result, dict) or not ("summary" in result or report.is_check(result) or is_toolrun(result)):
                 continue
             if name in seen:
                 sys.exit("two folders have a file called " + name)
@@ -222,6 +235,9 @@ def main(argv=None):
         if report.is_check(result):
             save(os.path.join(a.out, "runs", name), clean_check(result))
             continue
+        if is_toolrun(result):
+            save(os.path.join(a.out, "runs", name), clean_toolrun(result))
+            continue
         save(os.path.join(a.out, "runs", name), clean({k: result[k] for k in SHORT if k in result}))
         if any(fnmatch.fnmatch(name, pattern) for pattern in a.raw):
             save(os.path.join(a.out, "raw", name), clean({k: result[k] for k in RAW if k in result}))
@@ -232,7 +248,8 @@ def main(argv=None):
         with open(os.path.join(a.out, folder + ".jsonl"), "w") as f:
             for name, result in runs:
                 f.write(json.dumps(clean(dict(result["summary"], file=name)), separators=(",", ":")) + "\n")
-    print(report.write(a.out, [os.path.join(a.out, "runs")]), end="")
+    if not results or not all(is_toolrun(result) for _, result in results):
+        print(report.write(a.out, [os.path.join(a.out, "runs")]), end="")
     left = []
     for top, _, files in os.walk(a.out):
         for name in files:

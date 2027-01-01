@@ -5,9 +5,11 @@
 | [running.md](running.md) | the parts, the scenarios, the screens, and all commands |
 | [results.md](results.md) | all results in one place, with their files |
 | [real-model.md](real-model.md) | the runs with a real agent and real models |
+| [frameworks.md](frameworks.md) | what client libraries and agent frameworks do in a hang: how long they wait, what they send again, what a stop leaves |
 | [check.md](check.md) | `late-click check`: test your own browser agent with one command |
 | [add-your-agent.md](add-your-agent.md) | test your own agent, with or without code |
 | [proxy.md](proxy.md) | the fault proxy between your agent and your real model server |
+| [toolrun.md](toolrun.md) | `late-click toolrun`: a client library or a framework with one tool and no screen |
 | [durations.md](durations.md) | how long real servers were stuck, and the presets made from that |
 | [design.md](design.md) | why the bench works the way it does, and the rules for a fair test |
 | [related-work.md](related-work.md) | what others have measured, and what is different here |
@@ -19,6 +21,7 @@
 | `lateclick/`, `bridges/` | the bench, `late-click check`, and what connects each third-party agent |
 | `run.py`, `run_all.py`, `report.py`, `evidence.py` | one run, many runs, the table, a clean copy of results |
 | `evidence/` | every run behind the numbers, see [results.md](results.md) for how to open it |
+| `targets/` | small programs with one tool, for `late-click toolrun` |
 | `examples/`, `tools/` | two small agents, and the program that made [demo.cast](demo.cast) |
 | `tests/` | `python3 -m unittest discover -s tests` |
 

@@ -100,6 +100,16 @@ class CopyTest(unittest.TestCase):
         self.run_it()
         self.assertNotIn("runs/two.json", self.files())
 
+    def test_results_of_toolrun_are_copied_whole(self):
+        """And without a table, because report.py has none for them."""
+        result = {"schema": 1, "marks": [], "requests": [{"id": 1, "t": 0.1}], "last_lines": [
+            TRACEBACK % evidence.ROOT, "    for event in runner.run(session_id=session.id):"]}
+        self.write("one-run.json", json.dumps(result))
+        evidence.main([self.out, "--from", os.path.join(self.top, "one-run.json")])
+        self.assertEqual(self.files(), ["runs/one-run.json"])
+        with open(os.path.join(self.out, "runs", "one-run.json")) as f:
+            self.assertEqual(json.load(f), dict(result, last_lines=[TRACEBACK % "<repo>", "(a line is left out)"]))
+
     def test_it_fails_when_something_is_left(self):
         with mock.patch.object(evidence, "clean", lambda value: value), self.assertRaises(SystemExit) as e:
             self.run_it()
